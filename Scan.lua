@@ -20,9 +20,9 @@ local function ScanProfessionsA()
   local out = {}
   for _, idx in ipairs({ a, b, c, d, e, f }) do
     if idx then
-      local ok2, name, _, skill, max = pcall(GetProfessionInfo, idx)
+      local ok2, name, icon, skill, max = pcall(GetProfessionInfo, idx)
       if ok2 and name then
-        out[#out + 1] = { name = name, skill = skill or 0, max = max or 0 }
+        out[#out + 1] = { name = name, skill = skill or 0, max = max or 0, icon = icon }
       end
     end
   end

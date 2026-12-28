@@ -39,6 +39,18 @@ end
 
 ns.Commands.window = function() if ns.ToggleWindow then ns.ToggleWindow() end end
 
+ns.Commands.stil = function(arg)
+  arg = (arg or ""):lower()
+  if arg == "blizzard" then ns.SetStyle("blizzard")
+  elseif arg == "einfach" or arg == "flat" then ns.SetStyle("flat")
+  else
+    P(ns.L.STYLE_USAGE .. " (aktiv: " .. tostring(ns.ActiveStyle()) .. ", gewählt: " .. tostring(ns.GetStyle()) .. ")")
+  end
+end
+ns.Commands.style = ns.Commands.stil
+
+ns.Commands.reset = function() ns.ResetWindowPlace() end
+
 ns.Commands.minimap = function()
   if ns.ToggleMinimapButton then ns.ToggleMinimapButton() end
 end

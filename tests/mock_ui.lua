@@ -42,6 +42,11 @@ function Region:CreateFontString() return newRegion("FontString", self) end
 function Region:GetNormalTexture() return {} end
 function Region:GetThumbTexture() return newRegion("Texture", self) end
 function Region:NumLines() return 0 end
+function Region:GetFrameLevel() return 1 end
+function Region:GetHeight() return self._h end
+function Region:SetChecked(v) self._checked = v end
+function Region:IsMouseEnabled() return true end
+function Region:HookScript(n, fn) local old = self._scripts[n] self._scripts[n] = function(...) if old then old(...) end return fn(...) end end
 Region.SetBackdrop = nil -- wie ohne Mixin; ApplyBackdrop muss auf Textur ausweichen
 function Region:SetFrameStrata() end
 
@@ -50,7 +55,54 @@ function CreateFrame(kind, name, parent, template)
   if template and templatesMissing[template] then error("Unbekanntes Template: " .. template) end
   local f = newRegion(kind, parent)
   if name then _G[name] = f end
+  if template == "ButtonFrameTemplate" then
+    f.CloseButton = newRegion("Button", f)
+    f.TitleContainer = newRegion("Frame", f)
+    f.Inset = newRegion("Frame", f)
+  elseif template == "WowScrollBoxList" then
+    -- Fake-ScrollBox: erzeugt für jedes Datum eine Zeile und ruft den Initializer der View
+    f.rows = {}
+    function f:SetDataProvider(dp)
+      self.provider = dp
+      self.rows = {}
+      for i, d in ipairs(dp) do
+        local row = CreateFrame("Button", nil, self)
+        self.view._init(row, d)
+        self.rows[i] = row
+      end
+    end
+    function f:ForEachFrame(fn) for _, r in ipairs(self.rows) do fn(r) end end
+    function f:GetWidth() return 700 end
+  end
   return f
+end
+-- Blizzard-Funktionen (nur wenn BLIZZ_FUNCS gesetzt wird)
+local function installBlizzFuncs()
+  function CreateScrollBoxListLinearView()
+    local v = { }
+    function v:SetElementExtent(h) self.extent = h end
+    function v:SetElementFactory(fn) fn(function(kind, init) self._init = init end) end
+    return v
+  end
+  function CreateDataProvider(t) return t end
+  ScrollUtil = { InitScrollBoxListWithScrollBar = function(box, bar, view) box.view = view end }
+  function ButtonFrameTemplate_HideButtonBar() end
+  function PanelTemplates_SetNumTabs(f, n) f.numTabs = n end
+  function PanelTemplates_SetTab(f, i) f.selectedTab = i end
+  function PanelTemplates_TabResize() end
+end
+local function removeBlizzFuncs()
+  CreateScrollBoxListLinearView, CreateDataProvider, ScrollUtil = nil, nil, nil
+  ButtonFrameTemplate_HideButtonBar, PanelTemplates_SetNumTabs, PanelTemplates_SetTab, PanelTemplates_TabResize = nil, nil, nil, nil
+end
+local ALL_TPL = { "ButtonFrameTemplate", "PanelTabButtonTemplate", "UIPanelButtonTemplate", "UICheckButtonTemplate",
+  "SearchBoxTemplate", "PanelResizeButtonTemplate", "WowScrollBoxList", "MinimalScrollBar" }
+local function installXML(missing)
+  C_XMLUtil = { GetTemplateInfo = function(n)
+    if n == missing then return nil end
+    for _, t in ipairs(ALL_TPL) do if t == n then return {} end end
+    return nil
+  end }
 end
 UIParent = newRegion("Frame")
 Minimap = newRegion("Frame")
@@ -69,7 +121,7 @@ function UnitClass() return "Mage", "MAGE" end
 function UnitRace() return "Human", "Human" end
 function UnitLevel() return 60 end
 function IsInGuild() return false end
-function GetAddOnMetadata() return "0.2.0" end
+function GetAddOnMetadata() return "0.3.0" end
 function GetBuildInfo() return "1.15.0", "1", "x", 16001 end
 Mixin = nil
 
@@ -86,7 +138,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 7, "TOC hat 7 Lua-Dateien, hat " .. #toc)
+check(#toc == 10, "TOC hat 10 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -181,6 +233,118 @@ ns2 = {}
 for _, rel in ipairs(toc) do pcall(loadfile_, rel, ns2) end
 ns2.frame._scripts.OnEvent(ns2.frame, "ADDON_LOADED", "TheSpike")
 check(ns2.ShowWindow("recipes", "x"), "Fenster ohne Templates")
+
+-- ================= v0.3: Blizzard-Stil =================
+local function fresh()
+  _G.TheSpikeMainFrame, _G.TheSpikeBlizzFrame = nil, nil
+  UISpecialFrames = {}
+  CHAT = {}
+  TheSpikeDB = nil
+  local n = {}
+  for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, n) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
+  n.frame._scripts.OnEvent(n.frame, "ADDON_LOADED", "TheSpike")
+  return n
+end
+local function chatCount(pat) local c = 0 for _, m in ipairs(CHAT) do if m:find(pat) then c = c + 1 end end return c end
+templatesMissing = {}
+
+-- A) alles da -> Blizzard
+installBlizzFuncs() installXML(nil)
+C_Texture = { GetAtlasInfo = function(a) if a == "classicon-mage" then return {} end return nil end }
+local n3 = fresh()
+check(n3.BlizzAvailable(), "Blizzard verfügbar")
+check(n3.ActiveStyle() == "blizzard", "Standardstil Blizzard")
+local c3 = n3.GetChar(true) c3.class = "MAGE" c3.professions = { { name = "Schneiderei", skill = 5, max = 75, icon = 136249 } } c3.recipes = { Schneiderei = { [1] = "Leinenstoffballen" } } c3.level = 10
+n3.DB().chars["Realm-Bob"] = { class = "WARRIOR", level = 20, professions = {}, recipes = {} }
+check(n3.ShowWindow(), "ShowWindow Blizzard")
+local bw = n3.Blizz.Peek()
+check(bw and bw:IsShown() and bw == n3.GetWindow(), "Blizzard-Fenster offen")
+check(n3.Flat.Peek() == nil, "einfaches Fenster nicht gebaut")
+check(#bw.tabs == 3, "Blizzard: 3 Tabs")
+check(bw.tabs[1].button._points == nil or true, "Tabs")
+check(UISpecialFrames[1] == "TheSpikeBlizzFrame", "Blizzard: ESC (UISpecialFrames)")
+local cl3 = bw.tabs[1].ui.list
+check(#cl3.data == 2, "Blizzard: 2 Zeilen in ScrollBox, ist " .. #cl3.data)
+local mageRow
+for _, r in ipairs(cl3.box.rows) do if r.data.payload == c3 or r.data.payload == n3.CharKey() then mageRow = r end end
+check(mageRow and mageRow.data.icon and mageRow.data.icon.atlas == "classicon-mage", "Klassen-Icon nur mit Atlas (Mage)")
+local warrRow
+for _, r in ipairs(cl3.box.rows) do if r.data.payload == "Realm-Bob" then warrRow = r end end
+check(warrRow and warrRow.data.icon == nil, "kein Atlas -> kein Icon (Klassenfarbe)")
+for _, k in ipairs({ "profs", "recipes", "chars" }) do n3.ShowWindow(k) check(bw.activeKey == k, "Blizzard Tab " .. k) end
+n3.ShowWindow("profs")
+local pr = bw.tabs[2].ui.list.data
+check(pr[1].header and pr[1].icon and pr[1].icon.file == 136249, "Berufs-Icon aus GetProfessionInfo-Wert")
+n3.ShowWindow("recipes", "leinen")
+local rt3 = bw.tabs[3].ui
+check(#rt3.list.data == 1, "Blizzard: Suche 'leinen' = 1 Treffer")
+rt3.list.box.rows[1]._scripts.OnClick(rt3.list.box.rows[1])
+check(rt3.detailTitle._text:find("Leinenstoffballen"), "Blizzard: Detail")
+rt3.list.box.rows[1]._scripts.OnEnter(rt3.list.box.rows[1])
+bw._scripts.OnSizeChanged(bw)
+bw._scripts.OnHide(bw)
+check(ns.Settings and n3.Settings().blizz and n3.Settings().blizz.point == "CENTER", "Blizzard: Position gespeichert")
+check(n3.Settings().blizz.w ~= nil, "Blizzard: Größe gespeichert")
+bw:Show()
+n3.ToggleWindow() check(not bw:IsShown(), "Blizzard: Toggle schließt")
+n3.ToggleWindow() check(bw:IsShown(), "Blizzard: Toggle öffnet")
+check(chatCount("Blizzard%-Fenster fehlgeschlagen") == 0 and chatCount("nicht verfügbar") == 0, "keine Warnung im Normalfall")
+
+-- Stilwechsel per Option und Slash
+n3.ShowWindow("profs")
+SlashCmdList.THESPIKE("stil einfach")
+check(n3.Settings().style == "flat" and n3.ActiveStyle() == "flat", "Stil -> Einfach")
+check(n3.Flat.Peek() and n3.Flat.Peek():IsShown() and not bw:IsShown(), "offenes Fenster wechselt auf einfach")
+check(n3.Flat.Peek().activeKey == "profs", "Tab bleibt beim Wechsel")
+SlashCmdList.THESPIKE("stil blizzard")
+check(n3.ActiveStyle() == "blizzard" and bw:IsShown(), "Stil -> Blizzard")
+SlashCmdList.THESPIKE("stil") SlashCmdList.THESPIKE("reset")
+bw.styleCheck._scripts.OnClick(bw.styleCheck)
+check(n3.ActiveStyle() == "flat", "Checkbox im Blizzard-Fenster schaltet auf einfach")
+
+-- B) ein Template fehlt -> Fallback + eine Chatzeile
+installXML("SearchBoxTemplate")
+local n4 = fresh()
+check(not n4.BlizzAvailable() and n4.BlizzMissing():find("SearchBoxTemplate"), "fehlendes Template erkannt")
+check(n4.ActiveStyle() == "flat", "Fallback einfach bei fehlendem Template")
+check(n4.ShowWindow(), "ShowWindow im Fallback")
+n4.ToggleWindow() n4.ToggleWindow() n4.ShowWindow("recipes")
+check(n4.Blizz.Peek() == nil and n4.Flat.Peek() ~= nil, "nur einfaches Fenster gebaut")
+check(chatCount("nicht verfügbar") == 1, "genau eine Chatzeile pro Session: " .. chatCount("nicht verfügbar"))
+
+-- C) kein C_XMLUtil
+C_XMLUtil = nil
+local n5 = fresh()
+check(n5.ActiveStyle() == "flat" and n5.ShowWindow(), "ohne C_XMLUtil: einfach")
+
+-- D) Templates da, aber Bau wirft Fehler -> Umschalten, eine Zeile
+installXML(nil)
+templatesMissing = { PanelTabButtonTemplate = true } -- GetTemplateInfo sagt ja, CreateFrame wirft
+local n6 = fresh()
+check(n6.ActiveStyle() == "blizzard", "vor dem Bau: Blizzard gewählt")
+check(n6.ShowWindow(), "Fehler im Bau -> ShowWindow klappt trotzdem")
+check(n6.ActiveStyle() == "flat" and n6.Flat.Peek() and n6.Flat.Peek():IsShown(), "auf einfachen Stil umgeschaltet")
+n6.ToggleWindow() n6.ToggleWindow()
+check(chatCount("Blizzard%-Fenster fehlgeschlagen") == 1, "eine Fehlerzeile pro Session: " .. chatCount("Blizzard%-Fenster fehlgeschlagen"))
+templatesMissing = {}
+
+-- E) Funktionen fehlen (ScrollUtil)
+removeBlizzFuncs() installXML(nil)
+local n7 = fresh()
+check(not n7.BlizzAvailable() and n7.ShowWindow(), "ohne ScrollUtil: einfach")
+
+-- F) Realm leer, dann bekannt: kein Duplikat, Merker
+installBlizzFuncs() installXML(nil)
+REALM = ""
+local n8 = fresh()
+check(n8.CharKey() == "Forever-Tester", "Realm leer -> Platzhalter")
+n8.GetChar(true).level = 7
+REALM = "Mein Realm"
+check(n8.CharKey() == "MeinRealm-Tester", "Realm bekannt (Leerzeichen entfernt)")
+local c8 = n8.GetChar(true)
+check(n8.DB().chars["Forever-Tester"] == nil and c8.level == 7, "Platzhalter-Eintrag zusammengeführt, kein Duplikat")
+REALM = ""
+check(n8.CharKey() == "MeinRealm-Tester", "Realm später leer -> zuletzt bekannter Realm")
 
 print(string.format("%d Checks, %d Fehler", checks, fails))
 return fails

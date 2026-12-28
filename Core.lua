@@ -47,17 +47,40 @@ function ns.GetVersion()
   return "?"
 end
 
-function ns.CharKey()
-  local name = UnitName and UnitName("player")
-  if not name or name == "" then return nil end
+-- Realm: echter Name, sonst zuletzt bekannter (Session oder DB), sonst Platzhalter.
+-- Zweiter Rückgabewert: true, wenn der Name aktuell vom Client kam.
+function ns.Realm()
   local realm
   if GetRealmName then
     local ok, r = pcall(GetRealmName)
     if ok and type(r) == "string" then realm = r:gsub("%s+", "") end
   end
-  -- Forever liefert evtl. leeren Realm-Namen: festen Platzhalter nutzen (nie ".-Name").
-  if not realm or realm == "" then realm = ns.REALM_FALLBACK end
-  return realm .. "-" .. name
+  if realm and realm ~= "" then
+    ns.lastRealm = realm
+    local db = ns.DB()
+    if db then db.lastRealm = realm end
+    return realm, true
+  end
+  local db = ns.DB()
+  return ns.lastRealm or (db and db.lastRealm) or ns.REALM_FALLBACK, false
+end
+
+function ns.CharKey()
+  local name = UnitName and UnitName("player")
+  if not name or name == "" then return nil end
+  -- Forever liefert evtl. leeren Realm-Namen: Merker/Platzhalter nutzen (nie ".-Name").
+  return (ns.Realm()) .. "-" .. name
+end
+
+-- Wird der echte Realm erst später bekannt, den Platzhalter-Eintrag in den echten überführen
+-- (kein Duplikat; bei Doppelung gewinnt der neuere Stand).
+local function MergeFallback(db, key)
+  local name = ns.SplitKey and ns.SplitKey(key) or key:match("([^%-]+)$")
+  local old = ns.REALM_FALLBACK .. "-" .. tostring(name)
+  if old == key or not db.chars[old] then return end
+  local a, b = db.chars[key], db.chars[old]
+  if not a or (type(b) == "table" and (b.updated or 0) > (a.updated or 0)) then db.chars[key] = b end
+  db.chars[old] = nil
 end
 
 function ns.DB()
@@ -68,6 +91,8 @@ end
 function ns.GetChar(create)
   local db, key = ns.DB(), ns.CharKey()
   if not db or not key then return nil end
+  local _, known = ns.Realm()
+  if known then MergeFallback(db, key) end
   local c = db.chars[key]
   if not c and create then
     c = { professions = {}, recipes = {} }

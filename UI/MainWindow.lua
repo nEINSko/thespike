@@ -507,6 +507,15 @@ local function Build()
   end
   close:SetScript("OnClick", Guard(function() f:Hide() end))
 
+  -- Stilwechsel (nur wenn der Blizzard-Stil verfügbar ist)
+  if ns.BlizzAvailable and ns.BlizzAvailable() then
+    local sb = SafeFrame("Button", nil, f, "UIPanelButtonTemplate")
+    sb:SetSize(110, 20)
+    sb:SetPoint("TOPRIGHT", f, "TOPRIGHT", -40, -10)
+    if sb.SetText then sb:SetText(L.STYLE_TO_BLIZZ) end
+    sb:SetScript("OnClick", Guard(function() ns.SetStyle("blizzard") end))
+  end
+
   -- Tabs + Panels
   f.tabs = {}
   local x = 18
@@ -550,8 +559,12 @@ local function Build()
   return f
 end
 
--- ---------------------------------------------------------------- Öffentliche API
-function ns.GetWindow()
+-- ---------------------------------------------------------------- API (einfacher Stil)
+-- Öffentlich ist ns.ShowWindow usw. (UI/Window.lua wählt den Stil); hier nur ns.Flat.
+local Flat = {}
+ns.Flat = Flat
+
+function Flat.Get()
   if win then return win end
   local ok, err = pcall(Build)
   if not ok then
@@ -563,9 +576,8 @@ function ns.GetWindow()
   return win
 end
 
--- ShowWindow([tabKey], [suchtext]); gibt true zurück, wenn das Fenster offen ist.
-function ns.ShowWindow(tabKey, search)
-  local f = ns.GetWindow()
+function Flat.Show(tabKey, search)
+  local f = Flat.Get()
   if not f then return false end
   if tabKey then f.activeKey = tabKey end
   if search ~= nil then
@@ -577,12 +589,8 @@ function ns.ShowWindow(tabKey, search)
   return true
 end
 
-function ns.ToggleWindow()
-  local f = ns.GetWindow()
-  if not f then return end
-  if f:IsShown() then f:Hide() else ns.ShowWindow() end
-end
-
-function ns.RefreshWindow()
+function Flat.Refresh()
   if win and win:IsShown() then SelectTab(win.activeKey or "chars") end
 end
+
+function Flat.Peek() return win end

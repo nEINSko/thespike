@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: The Spike
 ## Notes: Gildenübersicht: Chars, Berufe und Rezepte (nur lokal, kein Sync)
-## Author: DEIN_NAME
-## Version: 0.2.0
+## Author: Klausi Combat
+## Version: 0.3.0
 ## SavedVariables: TheSpikeDB
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 
@@ -10,6 +10,9 @@ Locale.lua
 Core.lua
 Data.lua
 Scan.lua
+UI\Common.lua
 UI\MainWindow.lua
+UI\BlizzWindow.lua
+UI\Window.lua
 UI\Minimap.lua
 UI\Slash.lua

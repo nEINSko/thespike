@@ -1,6 +1,6 @@
-# The Spike – Gilden-Addon v0.2
+# The Spike – Gilden-Addon v0.3
 
-Erfasst pro Char Basisdaten, Berufe und gelernte Rezepte (lokal, **kein Gildensync in v0.2**).
+Erfasst pro Char Basisdaten, Berufe und gelernte Rezepte (lokal, **kein Gildensync in v0.3**).
 Ziel-Client: WoW Forever (Patch 1.60.1, `## Interface: 16001`). Defensiv programmiert: fehlende APIs
 führen zu einer Chat-Meldung, nicht zu einem Lua-Fehler.
 
@@ -27,7 +27,7 @@ Daten liegen in `WTF/Account/<ACCOUNT>/SavedVariables/TheSpikeDB.lua` (account-w
 | `/spike minimap` | Minimap-Button aus-/einblenden |
 | `/spike debug` | Clientversion und welche APIs vorhanden sind |
 
-## Bedienung (v0.2)
+## Bedienung (v0.3)
 - Fenster: `/spike` oder Linksklick auf den Minimap-Button. Verschiebbar (ziehen), Position wird gespeichert, ESC oder X schließt.
 - Tab **Chars**: alle gespeicherten Chars (Klasse in Klassenfarbe, Level, Gilde, Berufe mit Skill, Stand).
 - Tab **Berufe**: pro Beruf die Chars mit Skill (bester zuerst) und Rezeptzahl.
@@ -47,7 +47,7 @@ Liefert `GetRealmName()` in Forever einen leeren Namen, lautet der Char-Key `For
 Optik (Rahmen, Schriftgrößen, Spaltenbreiten, abgeschnittene Texte), Scrollen/Slider-Gefühl, Minimap-Button (Position, Ziehen, Icon/Rahmen), Tooltips (Spell-/Enchant-Hyperlink für Rezept-IDs), Suchfeld (Fokus/ESC), Klassenfarben/-namen, Verhalten von `GetRealmName` in Forever.
 
 ## Teststeps für Spieler
-1. Einloggen: Chatmeldung „The Spike: v0.2.0 geladen“. `/spike chars` zeigt den Char mit Berufen.
+1. Einloggen: Chatmeldung „The Spike: v0.3.0 geladen“. `/spike chars` zeigt den Char mit Berufen.
 2. Berufsfenster öffnen (jeden Beruf einzeln, Verzauberkunst ggf. extra). Erwartet:
    „<Beruf>: N Rezepte gespeichert (…)“. Dann `/spike status` und `/spike find <Teil eines Rezeptnamens>`.
 3. `/spike debug` ausführen und die Ausgabe (Zeilen „Vorhanden“/„Fehlt“) an den Entwickler schicken.
@@ -119,3 +119,13 @@ Umbenennen betrifft: Ordner/`*.toc`-Namen, `## Title`, `## SavedVariables`, `ns.
 `./build.sh` (oder `python3 build.py`) → `dist/TheSpike-<version>.zip` mit `TheSpike/` im Root (nur zum lokalen Testen).
 Version steht in der Datei `VERSION` und wird beim Bauen in die TOCs im ZIP geschrieben.
 Prüfen: `luacheck .` (falls installiert, Konfiguration `.luacheckrc`), sonst `luac -p *.lua UI/*.lua`.
+
+## Fensterstil (v0.3)
+- **Blizzard** (Standard, wenn der Client alle Templates hat): ButtonFrameTemplate, Reiter unter dem Fenster, SearchBoxTemplate, ScrollBox-Liste, Größe per Griff unten rechts veränderbar (600x380 bis 1300x900), Position/Größe werden gespeichert, ESC schließt.
+- **Einfach**: das flache v0.2-Fenster; automatischer Fallback, wenn Templates fehlen oder der Bau fehlschlägt (eine Chatzeile pro Session).
+- Umschalten: `/spike stil blizzard|einfach`, Button im einfachen Fenster, Checkbox „Einfacher Stil“ unten im Blizzard-Fenster. `/spike reset` setzt Position/Größe zurück.
+- Klassen-Icons nur, wenn der Atlas `classicon-<klasse>` existiert (sonst Klassenfarbe); Berufsicons aus `GetProfessionInfo`.
+- Realm: leeres `GetRealmName()` -> zuletzt bekannter Realm, sonst `Forever`; ein später bekannter Realm führt den Platzhalter-Eintrag ohne Duplikat zusammen.
+
+## Danksagung
+Das Vorgehen für den Blizzard-Look (Template-Vorabprüfung per `C_XMLUtil.GetTemplateInfo`, Reiter unter dem Rahmen, ScrollBox-Liste, Fallback auf ein flaches Fenster) ist dem MIT-lizenzierten Addon [Guildon](https://github.com/WoW-Forever-Addons/guildon) von DonCoohd abgeschaut. Der Code ist eigener Code, nichts wurde wörtlich übernommen.
