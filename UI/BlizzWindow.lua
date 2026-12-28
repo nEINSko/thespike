@@ -72,7 +72,9 @@ local function NewList(parent, spec)
   list.bar:SetPoint("TOPLEFT", list.box, "TOPRIGHT", 4, 0)
   list.bar:SetPoint("BOTTOMLEFT", list.box, "BOTTOMRIGHT", 4, 0)
   list.head:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, spec.top or 0)
-  list.head:SetPoint("RIGHT", list.box, "RIGHT", 0, 0)
+  -- Rechte Kante am Elternframe (gleiche Kante wie list.box), NICHT an list.box:
+  -- die Liste hängt mit TOPLEFT am Kopf, ein Anker zurück wäre ein Zirkelbezug.
+  list.head:SetPoint("RIGHT", parent, "RIGHT", -20, 0)
 
   -- Spaltenbreiten aus Listenbreite (proportional)
   local function ColumnWidths()

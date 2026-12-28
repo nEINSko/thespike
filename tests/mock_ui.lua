@@ -50,6 +50,32 @@ function Region:HookScript(n, fn) local old = self._scripts[n] self._scripts[n] 
 Region.SetBackdrop = nil -- wie ohne Mixin; ApplyBackdrop muss auf Textur ausweichen
 function Region:SetFrameStrata() end
 
+-- Anker-Zirkelcheck wie im echten Client ("Cannot anchor to a region dependent on it"):
+-- SetPoint(point, relativeTo, ...) merkt sich relativeTo; Anker auf sich selbst oder auf eine
+-- Region, die (direkt/indirekt) an diese verankert ist, wirft denselben Fehler.
+local function dependsOn(a, b, seen)
+  -- true, wenn a (indirekt) an b verankert ist
+  seen = seen or {}
+  if a == b then return true end
+  if seen[a] then return false end
+  seen[a] = true
+  for _, rel in ipairs(a._anchors or {}) do
+    if rel ~= a._parent and dependsOn(rel, b, seen) then return true end
+  end
+  return false
+end
+function Region:ClearAllPoints() self._anchors = {} end
+function Region:SetAllPoints(rel) self._anchors = self._anchors or {} end
+function Region:SetPoint(point, rel, ...)
+  self._anchors = self._anchors or {}
+  if type(rel) == "table" and rel ~= self._parent then
+    if rel == self or dependsOn(rel, self) then
+      error("Action[SetPoint] failed because[Cannot anchor to a region dependent on it]", 2)
+    end
+    self._anchors[#self._anchors + 1] = rel
+  end
+end
+
 local templatesMissing = {}
 function CreateFrame(kind, name, parent, template)
   if template and templatesMissing[template] then error("Unbekanntes Template: " .. template) end
