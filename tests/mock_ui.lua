@@ -372,5 +372,107 @@ check(n8.DB().chars["Forever-Tester"] == nil and c8.level == 7, "Platzhalter-Ein
 REALM = ""
 check(n8.CharKey() == "MeinRealm-Tester", "Realm später leer -> zuletzt bekannter Realm")
 
+-- ================= v0.3.2: Rezept-Scan (Nachladen, Events) =================
+installBlizzFuncs() installXML(nil)
+REALM = ""
+local TIMERS, NOW = {}, 0
+C_Timer = { After = function(d, fn) TIMERS[#TIMERS + 1] = { at = NOW + d, fn = fn } end }
+local function advance(dt)
+  NOW = NOW + dt
+  local again = true
+  while again do
+    again = false
+    for i, t in ipairs(TIMERS) do
+      if t.at <= NOW then table.remove(TIMERS, i) t.fn() again = true break end
+    end
+  end
+end
+local api = { ready = false, calls = 0, prof = "Schneiderei", linked = false, ids = { 10, 11, 12 } }
+GetProfessions = function() return 1, 2 end
+GetProfessionInfo = function(i) if i == 1 then return "Schneiderei", 136249, 100, 300 end return "Kochen", 1, 50, 300 end
+C_TradeSkillUI = {
+  GetAllRecipeIDs = function() api.calls = api.calls + 1 if not api.ready then return {} end return api.ids end,
+  GetRecipeInfo = function(id) return { name = "R" .. id, learned = id ~= 12 } end, -- 12 nicht gelernt
+  GetBaseProfessionInfo = function() return { professionName = api.prof } end,
+  IsTradeSkillLinked = function() return api.linked end,
+  IsTradeSkillGuild = function() return false end,
+}
+local n9 = fresh()
+n9.frame._scripts.OnEvent(n9.frame, "PLAYER_ENTERING_WORLD")
+check(n9.GetChar(false) and #n9.GetChar(false).professions == 2, "Berufe via GetProfessions (inkl. Kochen)")
+check(n9.EventStatus("TRADE_SKILL_LIST_UPDATE") == true, "EventStatus: registrierbar")
+local function ev9(e, ...) n9.frame._scripts.OnEvent(n9.frame, e, ...) end
+
+-- a) Fenster auf, Daten leer -> nichts gespeichert, kein Müll
+ev9("TRADE_SKILL_SHOW") advance(0.25)
+check(n9.GetChar(false).recipes.Schneiderei == nil, "leerer Scan speichert nichts")
+check(n9.lastScan and n9.lastScan.count == 0, "lastScan zeigt leer")
+-- b) Daten kommen später, nur Timer (kein Event) -> gespeichert
+api.ready = true
+advance(0.3)
+check(n9.CountRecipes(n9.GetChar(false), "Schneiderei") == 2, "Timer-Nachladen speichert 2 gelernte Rezepte: " .. n9.CountRecipes(n9.GetChar(false), "Schneiderei"))
+check(n9.lastScan.trigger and n9.lastScan.trigger:find("Timer"), "Auslöser Timer")
+local callsAfter = api.calls
+advance(5)
+check(api.calls == callsAfter, "keine weiteren Timer-Scans, wenn Daten da sind")
+-- c) Debounce: 20 Events in kurzer Zeit = 1 Scan
+api.calls = 0
+for i = 1, 20 do ev9("TRADE_SKILL_LIST_UPDATE") end
+advance(0.25)
+check(api.calls == 1, "Debounce: 20 Events = 1 Scan, waren " .. api.calls)
+-- d) Daten kommen per Event (Timer verpasst)
+ev9("TRADE_SKILL_CLOSE") advance(5)
+n9.GetChar(false).recipes.Schneiderei = nil
+api.ready = false
+ev9("TRADE_SKILL_SHOW") advance(3)       -- alle drei Timer leer
+check(n9.GetChar(false).recipes.Schneiderei == nil, "3 Timer leer -> nichts gespeichert")
+api.ready = true
+ev9("TRADE_SKILL_LIST_UPDATE") advance(0.25)
+check(n9.CountRecipes(n9.GetChar(false), "Schneiderei") == 2, "Event-Nachladen nach Timern speichert")
+-- e) Fenster schließen: spätere Timer/Events überschreiben nichts
+local before = n9.GetChar(false).recipes.Schneiderei
+ev9("TRADE_SKILL_CLOSE")
+api.ids = { 99 } api.prof = "Kochen"
+ev9("TRADE_SKILL_LIST_UPDATE") advance(5)
+check(n9.GetChar(false).recipes.Kochen == nil, "nach Schließen kein Scan (Event)")
+check(n9.GetChar(false).recipes.Schneiderei == before, "Schneiderei unverändert nach Schließen")
+-- f) Schließen direkt nach Öffnen: laufende Timer verfallen
+api.calls = 0
+ev9("TRADE_SKILL_SHOW") ev9("TRADE_SKILL_CLOSE") advance(5)
+check(api.calls == 0, "Timer nach Schließen verfallen, Aufrufe: " .. api.calls)
+-- g) Unterkategorie -> Basisname, Sekundärberuf wird wie Hauptberuf gespeichert
+api.prof = "Khaz Algar Schneiderei" api.ids = { 10, 11 }
+ev9("TRADE_SKILL_SHOW") advance(1)
+local rc = n9.GetChar(false).recipes
+check(rc["Khaz Algar Schneiderei"] == nil and rc.Schneiderei and rc.Schneiderei[10] == "R10", "Unterkategorie unter Basisname gespeichert")
+ev9("TRADE_SKILL_CLOSE")
+api.prof = "Kochen" api.ids = { 50, 51, 52 }
+ev9("TRADE_SKILL_SHOW") advance(1)
+check(n9.CountRecipes(n9.GetChar(false), "Kochen") == 3, "Sekundärberuf Kochen gespeichert")
+ev9("TRADE_SKILL_CLOSE")
+-- h) verlinktes Fenster (anderer Spieler) wird nie gespeichert
+api.linked = true api.prof = "Schneiderei" api.ids = { 777 }
+ev9("TRADE_SKILL_SHOW") advance(5)
+check(n9.GetChar(false).recipes.Schneiderei[777] == nil, "verlinktes Fenster ignoriert")
+api.linked = false ev9("TRADE_SKILL_CLOSE")
+-- i) /spike debug läuft und nennt Pfad, Events, Scan, Realm, Stil
+CHAT = {}
+SlashCmdList.THESPIKE("debug")
+local dbg = table.concat(CHAT, "\n")
+check(dbg:find("Rezept%-Pfad aktiv: modern"), "debug: Pfad modern")
+check(dbg:find("TRADE_SKILL_LIST_UPDATE=ok"), "debug: Eventliste")
+check(dbg:find("Letzter Scan: "), "debug: letzter Scan")
+check(dbg:find("Fallback%-Realm"), "debug: Fallback-Realm sichtbar")
+check(dbg:find("Fensterstil: aktiv"), "debug: Fensterstil")
+-- j) Event existiert nicht (RegisterEvent wirft) -> EventStatus false, Rest läuft
+local origReg = Region.RegisterEvent
+function Region:RegisterEvent(e) if e == "TRADE_SKILL_LIST_UPDATE" then error("Unknown event") end end
+local n10 = fresh()
+check(n10.EventStatus("TRADE_SKILL_LIST_UPDATE") == false and n10.EventStatus("TRADE_SKILL_SHOW") == true, "EventStatus: unbekanntes Event erkannt")
+CHAT = {} SlashCmdList.THESPIKE("debug")
+check(table.concat(CHAT, "\n"):find("TRADE_SKILL_LIST_UPDATE=|cffff4444NEIN"), "debug: NEIN für fehlendes Event")
+Region.RegisterEvent = origReg
+C_Timer, C_TradeSkillUI, GetProfessions, GetProfessionInfo = nil, nil, nil, nil
+
 print(string.format("%d Checks, %d Fehler", checks, fails))
 return fails

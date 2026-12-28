@@ -199,13 +199,36 @@ local function ScanCraft()
   return recipes, count
 end
 
-function ns.ScanTradeSkill()
-  if IsForeignWindow() then return end
+-- Berufsname auf den bekannten Basis-Berufsnamen abbilden (Unterkategorien/Schreibweise),
+-- damit nie pro Kategorie ein eigener Eintrag entsteht.
+local function CanonicalProf(name)
+  local c = ns.GetChar(false)
+  if not c or type(c.professions) ~= "table" then return name end
+  local low = name:lower()
+  for _, p in ipairs(c.professions) do
+    if p.name == name then return name end
+  end
+  for _, p in ipairs(c.professions) do
+    if type(p.name) == "string" and p.name:lower() == low then return p.name end
+  end
+  -- Unterkategorie, die den Basisnamen enthält (z. B. "Khaz Algar Schneiderei")
+  for _, p in ipairs(c.professions) do
+    if type(p.name) == "string" and #p.name >= 4 and low:find(p.name:lower(), 1, true) then return p.name end
+  end
+  return name
+end
+ns.CanonicalProf = CanonicalProf
+
+-- Rückgabe: Anzahl gespeicherter/gefundener Rezepte (0 = leer/ignoriert), nil bei Fehler/fremdem Fenster.
+function ns.ScanTradeSkill(trigger)
+  if IsForeignWindow() then return nil end
   local profName = CurrentTradeSkillName()
   if not profName then
     WarnOnce("profname", "Berufsname des offenen Fensters nicht ermittelbar (GetTradeSkillLine/GetBaseProfessionInfo fehlen?).")
-    return
+    return nil
   end
+  profName = CanonicalProf(profName)
+  ns.scanTrigger = trigger
   local recipes, count = ScanModern()
   local source = "C_TradeSkillUI"
   if not recipes then
@@ -214,10 +237,12 @@ function ns.ScanTradeSkill()
     source = "GetTradeSkillInfo"
     if not recipes then
       WarnOnce("trade", "Keine Rezept-API für Berufsfenster nutzbar. Modern: " .. tostring(modernErr) .. " | Classic: " .. tostring(count))
-      return
+      return nil
     end
   end
   Store(profName, recipes, count, source)
+  if ns.lastScan then ns.lastScan.trigger = trigger end
+  return count
 end
 
 function ns.ScanCraftWindow()
@@ -243,8 +268,73 @@ function ns.ScanCraftWindow()
   Store(profName, recipes, count, "GetCraftInfo")
 end
 
+-- ---------------------------------------------------------------- Scan-Steuerung (Berufsfenster)
+-- Moderner Client: Daten sind bei TRADE_SKILL_SHOW oft noch leer, TRADE_SKILL_UPDATE gibt es nicht.
+-- Daher: Events bündeln (Debounce) + zeitgesteuerte Wiederholung, solange nichts gefunden wurde.
+local DEBOUNCE = 0.2
+local RETRY_DELAYS = { 0.3, 1.0, 2.5 }
+
+local win = { open = false, gen = 0, pending = false, gotData = false }
+ns.scanState = win
+
+local function After(delay, fn)
+  if C_Timer and type(C_Timer.After) == "function" then
+    C_Timer.After(delay, fn)
+  else
+    fn() -- kein Timer-API: sofort (Events müssen reichen)
+  end
+end
+
+local function RunScan(trigger)
+  local ok, res = pcall(ns.ScanTradeSkill, trigger)
+  if not ok then
+    ns.lastError = tostring(res)
+    return
+  end
+  if res and res > 0 then win.gotData = true end
+end
+
+-- Gebündelt scannen: viele Events in kurzer Zeit = ein Scan.
+function ns.RequestScan(trigger)
+  if not win.open or win.pending then return end
+  win.pending = true
+  local gen = win.gen
+  After(DEBOUNCE, function()
+    win.pending = false
+    if win.open and win.gen == gen then RunScan(trigger) end
+  end)
+end
+
+local function OnWindowShow()
+  win.open, win.gotData, win.pending = true, false, false
+  win.gen = win.gen + 1
+  local gen = win.gen
+  ns.RequestScan("TRADE_SKILL_SHOW")
+  for i, delay in ipairs(RETRY_DELAYS) do
+    After(delay, function()
+      -- nur wiederholen, wenn dieses Fenster noch offen ist und noch nichts gefunden wurde
+      if win.open and win.gen == gen and not win.gotData then
+        win.pending = false
+        RunScan("Timer " .. delay .. "s")
+      end
+    end)
+  end
+end
+
+local function OnWindowClose()
+  win.open, win.pending = false, false
+  win.gen = win.gen + 1 -- offene Timer verfallen
+end
+
 -- Events (unbekannte Events werden in ns.On abgefangen)
-ns.On("TRADE_SKILL_SHOW",   function() if ns.loaded then ns.ScanTradeSkill() end end)
-ns.On("TRADE_SKILL_UPDATE", function() if ns.loaded then ns.ScanTradeSkill() end end)
+ns.On("TRADE_SKILL_SHOW",  function() if ns.loaded then OnWindowShow() end end)
+ns.On("TRADE_SKILL_CLOSE", function() OnWindowClose() end)
+ns.On("TRADE_SKILL_LIST_UPDATE",         function() if ns.loaded then ns.RequestScan("TRADE_SKILL_LIST_UPDATE") end end)
+ns.On("TRADE_SKILL_DATA_SOURCE_CHANGED", function() if ns.loaded then ns.RequestScan("TRADE_SKILL_DATA_SOURCE_CHANGED") end end)
+ns.On("NEW_RECIPE_LEARNED",              function() if ns.loaded then ns.RequestScan("NEW_RECIPE_LEARNED") end end)
+-- Classic-Client (existiert in Forever nicht, bleibt für andere Clients):
+ns.On("TRADE_SKILL_UPDATE", function() if ns.loaded then
+  if not win.open then win.open, win.gen = true, win.gen + 1 end
+  ns.RequestScan("TRADE_SKILL_UPDATE") end end)
 ns.On("CRAFT_SHOW",         function() if ns.loaded then ns.ScanCraftWindow() end end)
 ns.On("CRAFT_UPDATE",       function() if ns.loaded then ns.ScanCraftWindow() end end)

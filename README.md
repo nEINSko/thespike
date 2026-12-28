@@ -1,4 +1,4 @@
-# The Spike – Gilden-Addon v0.3
+# The Spike – Gilden-Addon v0.3.2
 
 Erfasst pro Char Basisdaten, Berufe und gelernte Rezepte (lokal, **kein Gildensync in v0.3**).
 Ziel-Client: WoW Forever (Patch 1.60.1, `## Interface: 16001`). Defensiv programmiert: fehlende APIs
@@ -36,6 +36,11 @@ Daten liegen in `WTF/Account/<ACCOUNT>/SavedVariables/TheSpikeDB.lua` (account-w
 - Minimap-Button: ziehen verschiebt ihn um die Minimap; `/spike minimap` blendet ihn aus/ein.
 - Einstellungen in `TheSpikeDB.settings` (Fensterposition, Minimap); `DB_VERSION` bleibt 1.
 - `/spike find <Text>` öffnet das Fenster auf dem Rezepte-Tab mit Suchbegriff; `/spike status`, `/spike chars`, `/spike debug` bleiben.
+
+### Rezepte erfassen
+Rezepte werden nur gespeichert, wenn du das **eigene** Berufsfenster öffnest: **jeden Beruf einmal öffnen** (Haupt- und Sekundärberufe, bei Unterkategorien reicht ein Öffnen). Der moderne Client lädt die Rezeptdaten oft verzögert; The Spike scannt deshalb nach dem Öffnen bis zu dreimal nach (0,3 s, 1 s, 2,5 s) und zusätzlich bei den Events `TRADE_SKILL_LIST_UPDATE`, `TRADE_SKILL_DATA_SOURCE_CHANGED` und `NEW_RECIPE_LEARNED` (gebündelt, ca. 0,2 s). Leere Scans überschreiben nie vorhandene Daten; verlinkte/Gilden-Berufsfenster werden ignoriert. Im Chat erscheint „<Beruf>: N Rezepte gespeichert“.
+
+`/spike debug` zeigt knapp: aktiver Rezept-Pfad (modern/classic), je Gruppe welche Events der Client kennt (`ok` / `NEIN` / `?`), letzter Scan (Beruf, Anzahl, Quelle, Auslöser, Alter), Anzahl Chars/Rezepte, CharKey und ob `GetRealmName` leer ist (Fallback-Realm), aktiver Fensterstil und ggf. der Fehlertext eines gescheiterten Blizzard-Baus.
 
 ### Realm-Hinweis
 Liefert `GetRealmName()` in Forever einen leeren Namen, lautet der Char-Key `Forever-<Name>` (`ns.REALM_FALLBACK`). Alte Keys der Form `-Name` werden beim Laden migriert.

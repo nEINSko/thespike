@@ -108,6 +108,54 @@ ns.Commands.debug = function()
   P("|cffff4444Fehlt:|r " .. (#missing > 0 and table.concat(missing, ", ") or "-"))
   if ns.unsupportedEvents then P("Nicht registrierbare Events: " .. table.concat(ns.unsupportedEvents, ", ")) end
   if ns.lastSkipped then P("Rezepte ohne Link/ID übersprungen: " .. ns.lastSkipped) end
+
+  -- Aktiver Pfad
+  local modern = ns.Resolve("C_TradeSkillUI.GetAllRecipeIDs") ~= nil and ns.Resolve("C_TradeSkillUI.GetRecipeInfo") ~= nil
+  local classic = ns.Resolve("GetNumTradeSkills") ~= nil and ns.Resolve("GetTradeSkillInfo") ~= nil
+  P("Rezept-Pfad aktiv: " .. (modern and "modern (C_TradeSkillUI)" or (classic and "classic (GetTradeSkillInfo)" or "|cffff4444keiner|r")))
+
+  -- Event-Gruppen (ok = registrierbar, NEIN = Client kennt Event nicht, ? = nie versucht)
+  local groups = {
+    { "Berufsfenster", { "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED", "TRADE_SKILL_CLOSE" } },
+    { "Rezepte", { "NEW_RECIPE_LEARNED" } },
+    { "Char", { "SKILL_LINES_CHANGED", "PLAYER_GUILD_UPDATE" } },
+    { "Classic (tot?)", { "TRADE_SKILL_UPDATE", "CRAFT_SHOW", "CRAFT_UPDATE" } },
+  }
+  for _, g in ipairs(groups) do
+    local parts = {}
+    for _, ev in ipairs(g[2]) do
+      local st = ns.EventStatus(ev)
+      parts[#parts + 1] = ev .. "=" .. (st == true and "ok" or (st == false and "|cffff4444NEIN|r" or "?"))
+    end
+    P("Events " .. g[1] .. ": " .. table.concat(parts, " "))
+  end
+
+  -- Letzter Scan
+  local ls = ns.lastScan
+  if ls then
+    local age = ls.time and (time() - ls.time) or 0
+    P("Letzter Scan: " .. tostring(ls.prof) .. " | " .. tostring(ls.count) .. " Rezepte | Quelle " .. tostring(ls.source)
+      .. " | Auslöser " .. tostring(ls.trigger or ns.scanTrigger or "?") .. " | vor " .. age .. "s" .. (ls.note and (" | " .. ls.note) or ""))
+  else
+    P("Letzter Scan: noch keiner (Berufsfenster öffnen).")
+  end
+
+  -- Speicher + Char-Key + Realm
+  local chars = ns.GetAllChars()
+  local nRecipes = 0
+  for _, e in ipairs(chars) do nRecipes = nRecipes + ns.CountRecipes(e.c) end
+  local _, realmKnown = ns.Realm()
+  local rawRealm = "?"
+  if GetRealmName then
+    local ok, r = pcall(GetRealmName)
+    rawRealm = ok and ("'" .. tostring(r) .. "'") or "Fehler"
+  end
+  P("Gespeichert: " .. #chars .. " Chars, " .. nRecipes .. " Rezepte | CharKey: " .. tostring(ns.CharKey())
+    .. " | GetRealmName=" .. rawRealm .. (realmKnown and "" or " |cffffaa00(leer: Fallback-Realm '" .. ns.REALM_FALLBACK .. "' im Einsatz)|r"))
+
+  -- Fensterstil
+  P("Fensterstil: aktiv " .. tostring(ns.ActiveStyle()) .. ", gewählt " .. tostring(ns.GetStyle())
+    .. " | Blizzard-Bau: " .. (ns.blizzFailed and ("|cffff4444gescheitert:|r " .. tostring(ns.blizzError)) or "ok/nicht versucht"))
 end
 
 ns.Commands.help = function()

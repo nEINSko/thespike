@@ -46,6 +46,7 @@ function ns.GetWindow()
     local f, err = ns.Blizz.Get()
     if f then return f end
     ns.blizzFailed = true
+    ns.blizzError = tostring(err)
     ns.lastError = tostring(err)
     WarnOnce("fail", string.format(L.STYLE_FALLBACK, tostring(err)))
   end
@@ -62,6 +63,7 @@ function ns.ShowWindow(tabKey, search)
       return true
     end
     ns.blizzFailed = true
+    ns.blizzError = tostring(ok and err or res)
     ns.lastError = tostring(ok and err or res)
     WarnOnce("fail", string.format(L.STYLE_FALLBACK, tostring(ok and err or res)))
     local bw = ns.Blizz.Peek()

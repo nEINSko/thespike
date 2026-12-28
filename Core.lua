@@ -121,6 +121,13 @@ function ns.On(event, fn)
   table.insert(handlers[event], fn)
 end
 
+-- true = registriert, false = Client kennt das Event nicht, nil = nie versucht.
+function ns.EventStatus(event)
+  local h = handlers[event]
+  if not h then return nil end
+  return not h.unsupported
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
   local list = handlers[event]
   if not list then return end
