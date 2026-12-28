@@ -1,0 +1,11 @@
+package-as: TheSpike
+
+ignore:
+  - dist
+  - tests
+  - build.py
+  - build.sh
+  - VERSION
+  - .luacheckrc
+  - .github
+  - .gitignore

@@ -1,0 +1,166 @@
+-- The Spike / Core.lua
+-- Namespace, DB, Event-Dispatch, Hilfsfunktionen. Wird als ERSTES geladen.
+-- Namen: ns.DISPLAY_NAME (Anzeige), ns.ADDON_NAME (Ordner/TOC), ns.DB_GLOBAL (SavedVariables).
+local ADDON_NAME, ns = ...
+ns = ns or {}
+
+ns.ADDON_NAME   = ADDON_NAME or "TheSpike"
+ns.DISPLAY_NAME = "The Spike"   -- Anzeigename (Chatpräfix)
+ns.DB_GLOBAL    = "TheSpikeDB"    -- muss zu ## SavedVariables passen
+ns.DB_VERSION   = 1
+ns.REALM_FALLBACK = "Forever"     -- Realm-Platzhalter, wenn GetRealmName leer liefert
+
+-- ---------------------------------------------------------------- Helfer
+function ns.Print(msg)
+  local line = "|cff33ccff" .. ns.DISPLAY_NAME .. "|r: " .. tostring(msg)
+  if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+    DEFAULT_CHAT_FRAME:AddMessage(line)
+  else
+    print(line)
+  end
+end
+
+-- Löst "A.B.C" sicher in _G auf; gibt Wert oder nil zurück.
+function ns.Resolve(path)
+  local cur = _G
+  for key in string.gmatch(path, "[^%.]+") do
+    if type(cur) ~= "table" then return nil end
+    cur = cur[key]
+    if cur == nil then return nil end
+  end
+  return cur
+end
+
+-- Funktion per Pfad sicher aufrufen: ok, ... = ns.Call("C_X.Y", args...)
+function ns.Call(path, ...)
+  local fn = ns.Resolve(path)
+  if type(fn) ~= "function" then return false, "API fehlt: " .. path end
+  return pcall(fn, ...)
+end
+
+function ns.GetVersion()
+  local getter = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  if getter then
+    local ok, v = pcall(getter, ns.ADDON_NAME, "Version")
+    if ok and v then return v end
+  end
+  return "?"
+end
+
+function ns.CharKey()
+  local name = UnitName and UnitName("player")
+  if not name or name == "" then return nil end
+  local realm
+  if GetRealmName then
+    local ok, r = pcall(GetRealmName)
+    if ok and type(r) == "string" then realm = r:gsub("%s+", "") end
+  end
+  -- Forever liefert evtl. leeren Realm-Namen: festen Platzhalter nutzen (nie ".-Name").
+  if not realm or realm == "" then realm = ns.REALM_FALLBACK end
+  return realm .. "-" .. name
+end
+
+function ns.DB()
+  return _G[ns.DB_GLOBAL]
+end
+
+-- Aktueller Char-Eintrag (legt ihn bei Bedarf an).
+function ns.GetChar(create)
+  local db, key = ns.DB(), ns.CharKey()
+  if not db or not key then return nil end
+  local c = db.chars[key]
+  if not c and create then
+    c = { professions = {}, recipes = {} }
+    db.chars[key] = c
+  end
+  return c, key
+end
+
+-- ---------------------------------------------------------------- Events
+ns.modules = {}
+local handlers = {}
+local frame = CreateFrame("Frame")
+ns.frame = frame
+
+-- Registriert Handler; unbekannte Events (anderer Client) werden abgefangen.
+function ns.On(event, fn)
+  if not handlers[event] then
+    handlers[event] = {}
+    local ok = pcall(frame.RegisterEvent, frame, event)
+    if not ok then
+      handlers[event].unsupported = true
+      ns.unsupportedEvents = ns.unsupportedEvents or {}
+      ns.unsupportedEvents[#ns.unsupportedEvents + 1] = event
+    end
+  end
+  table.insert(handlers[event], fn)
+end
+
+frame:SetScript("OnEvent", function(_, event, ...)
+  local list = handlers[event]
+  if not list then return end
+  for i = 1, #list do
+    local ok, err = pcall(list[i], event, ...)
+    if not ok then
+      ns.lastError = tostring(err)
+      ns.Print("|cffff4444Fehler in " .. event .. ":|r " .. tostring(err))
+    end
+  end
+end)
+
+-- ---------------------------------------------------------------- DB-Init
+local function InitDB()
+  local db = _G[ns.DB_GLOBAL]
+  if type(db) ~= "table" then
+    db = {}
+    _G[ns.DB_GLOBAL] = db
+  end
+  db.version = db.version or ns.DB_VERSION
+  db.chars = db.chars or {}
+  -- Migration: Keys mit leerem Realm ("-Name") auf Platzhalter-Realm umstellen.
+  local fix = {}
+  for key in pairs(db.chars) do
+    if type(key) == "string" and key:sub(1, 1) == "-" then fix[#fix + 1] = key end
+  end
+  for _, key in ipairs(fix) do
+    local newKey = ns.REALM_FALLBACK .. key
+    if db.chars[newKey] == nil then db.chars[newKey] = db.chars[key] end
+    db.chars[key] = nil
+  end
+end
+
+ns.On("ADDON_LOADED", function(_, name)
+  if name ~= ns.ADDON_NAME then return end
+  InitDB()
+  ns.loaded = true
+  ns.Print("v" .. ns.GetVersion() .. " geladen. /spike für Hilfe.")
+end)
+
+-- ---------------------------------------------------------------- Char-Basisdaten + Berufe
+local function Trim(v) if v == "" then return nil end return v end
+
+function ns.RefreshChar()
+  local c = ns.GetChar(true)
+  if not c then return end
+  local _, classToken = UnitClass("player")
+  local _, raceToken = UnitRace("player")
+  c.class = classToken
+  c.race = raceToken
+  c.level = UnitLevel("player")
+  if IsInGuild and IsInGuild() then
+    local g = GetGuildInfo and GetGuildInfo("player")
+    if Trim(g or "") then c.guild = g end -- beim Login oft noch nil: alten Wert behalten
+  elseif IsInGuild then
+    c.guild = nil
+  end
+  c.updated = time()
+  if ns.ScanProfessions then ns.ScanProfessions() end
+end
+
+ns.On("PLAYER_ENTERING_WORLD", function() if ns.loaded then ns.RefreshChar() end end)
+ns.On("PLAYER_GUILD_UPDATE", function() if ns.loaded then ns.RefreshChar() end end)
+ns.On("PLAYER_LEVEL_UP", function() if ns.loaded then ns.RefreshChar() end end)
+ns.On("SKILL_LINES_CHANGED", function() if ns.loaded and ns.ScanProfessions then ns.ScanProfessions() end end)
+
+-- Globale Namespace-Referenz für /run-Debugging im Spiel (nur lesend gedacht).
+_G["TheSpikeNS"] = ns

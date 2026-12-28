@@ -1,0 +1,121 @@
+# The Spike – Gilden-Addon v0.2
+
+Erfasst pro Char Basisdaten, Berufe und gelernte Rezepte (lokal, **kein Gildensync in v0.2**).
+Ziel-Client: WoW Forever (Patch 1.60.1, `## Interface: 16001`). Defensiv programmiert: fehlende APIs
+führen zu einer Chat-Meldung, nicht zu einem Lua-Fehler.
+
+## Installation
+**Mit WowUp (empfohlen):** WowUp → „Addons“ → „Install from URL“ → `https://github.com/nEINSko/thespike` einfügen. WowUp nimmt das ZIP aus dem neuesten GitHub-Release.
+
+**Manuell:**
+1. `TheSpike-<version>.zip` entpacken. Der Ordner `TheSpike` kommt nach
+   `<WoW-Ordner>/Interface/AddOns/` (Ergebnis: `.../AddOns/TheSpike/TheSpike.toc`).
+2. Spiel starten, im Charakterbildschirm unter „AddOns“ aktivieren (ggf. „Load out of date AddOns“).
+3. Im Spiel `/spike` eingeben.
+4. Falls der Client das Addon nicht lädt: probehalber `TheSpike_Forever.toc` verwenden
+   (`TheSpike.toc` löschen, Forever-Datei in `TheSpike.toc` umbenennen) und `/spike debug` melden.
+
+Daten liegen in `WTF/Account/<ACCOUNT>/SavedVariables/TheSpikeDB.lua` (account-weit).
+
+## Befehle
+| Befehl | Wirkung |
+|---|---|
+| `/spike status` | Version, Zahl der Chars, aktueller Char, letzter Scan |
+| `/spike chars` | alle gespeicherten Chars mit Berufen und Rezeptzahl |
+| `/spike find <Text>` | Fenster auf Tab Rezepte mit Suchbegriff |
+| `/spike` | Hauptfenster öffnen/schließen |
+| `/spike minimap` | Minimap-Button aus-/einblenden |
+| `/spike debug` | Clientversion und welche APIs vorhanden sind |
+
+## Bedienung (v0.2)
+- Fenster: `/spike` oder Linksklick auf den Minimap-Button. Verschiebbar (ziehen), Position wird gespeichert, ESC oder X schließt.
+- Tab **Chars**: alle gespeicherten Chars (Klasse in Klassenfarbe, Level, Gilde, Berufe mit Skill, Stand).
+- Tab **Berufe**: pro Beruf die Chars mit Skill (bester zuerst) und Rezeptzahl.
+- Tab **Rezepte**: Suchfeld (Teilstring), Trefferliste „Rezept → wer kann es“. Klick = Details unten, Mouseover = Rezept-Tooltip (Fallback: Name + Beruf).
+- Listen: Mausrad oder Scrollbar rechts.
+- Minimap-Button: ziehen verschiebt ihn um die Minimap; `/spike minimap` blendet ihn aus/ein.
+- Einstellungen in `TheSpikeDB.settings` (Fensterposition, Minimap); `DB_VERSION` bleibt 1.
+- `/spike find <Text>` öffnet das Fenster auf dem Rezepte-Tab mit Suchbegriff; `/spike status`, `/spike chars`, `/spike debug` bleiben.
+
+### Realm-Hinweis
+Liefert `GetRealmName()` in Forever einen leeren Namen, lautet der Char-Key `Forever-<Name>` (`ns.REALM_FALLBACK`). Alte Keys der Form `-Name` werden beim Laden migriert.
+
+### Tests
+`PYTHONPATH=<lupa-Pfad> python3 tests/run_tests.py` – Syntaxcheck aller Lua-Dateien und Mock-Lauf (Fake-`CreateFrame`: Fenster, Tabs, Suche, Scrollen, Minimap, leere DB, fehlende Templates) für beide TOCs. Tests sind nicht im ZIP.
+
+### Nur im Spiel testbar
+Optik (Rahmen, Schriftgrößen, Spaltenbreiten, abgeschnittene Texte), Scrollen/Slider-Gefühl, Minimap-Button (Position, Ziehen, Icon/Rahmen), Tooltips (Spell-/Enchant-Hyperlink für Rezept-IDs), Suchfeld (Fokus/ESC), Klassenfarben/-namen, Verhalten von `GetRealmName` in Forever.
+
+## Teststeps für Spieler
+1. Einloggen: Chatmeldung „The Spike: v0.2.0 geladen“. `/spike chars` zeigt den Char mit Berufen.
+2. Berufsfenster öffnen (jeden Beruf einzeln, Verzauberkunst ggf. extra). Erwartet:
+   „<Beruf>: N Rezepte gespeichert (…)“. Dann `/spike status` und `/spike find <Teil eines Rezeptnamens>`.
+3. `/spike debug` ausführen und die Ausgabe (Zeilen „Vorhanden“/„Fehlt“) an den Entwickler schicken.
+4. Bei Warnung „Hinweis: …“: Text melden, plus die `/dump`-Ausgaben unten.
+5. `/reload` oder Ausloggen, danach `/spike chars`: Daten müssen erhalten bleiben.
+
+### /dump-Befehle zum Prüfen der APIs
+```
+/dump GetBuildInfo()
+/dump WOW_PROJECT_ID
+/dump GetProfessions
+/dump GetProfessions()
+/dump GetProfessionInfo(1)
+/dump C_TradeSkillUI
+/dump C_TradeSkillUI.GetAllRecipeIDs
+/dump GetNumSkillLines()
+/dump GetNumTradeSkills
+/dump GetCraftInfo
+/dump C_ChatInfo and C_ChatInfo.SendAddonMessage
+/dump ChatThrottleLib
+```
+Mit offenem Berufsfenster zusätzlich:
+```
+/dump GetTradeSkillLine()
+/dump GetNumTradeSkills()
+/dump GetTradeSkillInfo(2)
+/dump GetTradeSkillRecipeLink(2)
+/dump C_TradeSkillUI.GetAllRecipeIDs()
+/dump C_TradeSkillUI.GetRecipeInfo(<ID aus der Liste>)
+```
+Mit offenem Verzauberer-Fenster (Craft-API):
+```
+/dump GetNumCrafts()
+/dump GetCraftInfo(1)
+/dump GetCraftDisplaySkillLine()
+```
+`/dump X` mit Ausgabe `nil` heißt: API existiert in diesem Client nicht.
+
+## Datenstruktur (`TheSpikeDB`)
+```
+TheSpikeDB = { version = 1, chars = {
+  ["Realm-Name"] = { class, race, level, guild, updated = <unix>,
+    professions = { { name, skill, max }, ... },
+    recipes = { [Berufsname] = { [recipeID] = "Name" } } } } }
+```
+Hinweis: Bei der Classic-API wird die ID aus dem Rezept-Link gelesen (Spell-/Enchant-ID);
+liefert der Client keinen Link, wird das Rezept übersprungen (`/spike debug` zeigt die Anzahl).
+
+## Aufbau
+- `Core.lua` – Namespace, DB-Init, Event-Dispatch (`ns.On`), Char-Basisdaten. Name an EINER Stelle: `ns.DISPLAY_NAME`/`ns.DB_GLOBAL`.
+- `Scan.lua` – Berufe- und Rezept-Scan (neue API, Classic-Fallback, Craft-API).
+- `UI/Slash.lua` – Slash-Befehle (`ns.Commands` erweiterbar).
+- `Locale.lua` – alle Texte (Deutsch) in `ns.L`.
+- `Data.lua` – Datenquelle `ns.GetAllChars()` (UI liest nur darüber; später auch fremde Chars), Indizes, Suche, `ns.Settings()`.
+- `UI/MainWindow.lua` – Fenster, Tabs, eigene Listen (Zeilen-Pool + Slider, keine Blizzard-Scroll-Templates).
+- `UI/Minimap.lua` – Minimap-Button ohne Libs.
+- Später: `Sync.lua` (SendAddonMessage GUILD, ChatThrottleLib, max. 255 Zeichen), Fenster-UI.
+
+## Release erstellen (GitHub)
+1. Version in `VERSION` erhöhen und in beiden `*.toc` bei `## Version:` angleichen (der Packager ändert die TOC nicht).
+2. Committen, annotierten Tag setzen und pushen:
+   `git tag -a v<version> -m "v<version>"` und `git push origin main v<version>`
+3. Die Action `.github/workflows/release.yml` packt mit BigWigsMods/packager das ZIP (`TheSpike-v<version>-forever.zip`)
+   plus `release.json` und legt das GitHub-Release an. Voraussetzung: Repo-Einstellung „Workflow permissions“ = Read and write.
+Der Workflow bricht ab, wenn Tag, `VERSION` und TOC-Version nicht übereinstimmen.
+Umbenennen betrifft: Ordner/`*.toc`-Namen, `## Title`, `## SavedVariables`, `ns.DISPLAY_NAME`, `ns.DB_GLOBAL`, `NAME` in `build.py`, `package-as` in `.pkgmeta`, `SLASH_`-Konstanten.
+
+## Lokal bauen
+`./build.sh` (oder `python3 build.py`) → `dist/TheSpike-<version>.zip` mit `TheSpike/` im Root (nur zum lokalen Testen).
+Version steht in der Datei `VERSION` und wird beim Bauen in die TOCs im ZIP geschrieben.
+Prüfen: `luacheck .` (falls installiert, Konfiguration `.luacheckrc`), sonst `luac -p *.lua UI/*.lua`.

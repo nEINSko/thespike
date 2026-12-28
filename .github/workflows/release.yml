@@ -1,0 +1,35 @@
+name: Release
+
+# Läuft nur beim Push eines Tags "v*" (z. B. v0.2.0). Tag am besten annotiert (git tag -a).
+on:
+  push:
+    tags:
+      - "v*"
+
+# Release anlegen braucht Schreibrecht auf Inhalte.
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (volle Historie für Changelog)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag, VERSION und TOC müssen zusammenpassen
+        run: |
+          v="$(tr -d '[:space:]' < VERSION)"
+          [ "${GITHUB_REF_NAME}" = "v${v}" ] || { echo "Tag ${GITHUB_REF_NAME} passt nicht zu VERSION v${v}"; exit 1; }
+          grep -q "^## Version: ${v}\$" TheSpike.toc || { echo "TheSpike.toc: ## Version != ${v}"; exit 1; }
+          grep -q "^## Version: ${v}\$" TheSpike_Forever.toc || { echo "TheSpike_Forever.toc: ## Version != ${v}"; exit 1; }
+
+      # Nur GitHub-Release: Der Packager lädt nur hoch, wofür ein Token gesetzt ist.
+      # CF_API_KEY/WOWI_API_TOKEN/WAGO_API_TOKEN sind absichtlich nicht gesetzt.
+      # Spielversion kommt aus "## Interface: 16001" (16xxx = Forever), daher kein -g nötig.
+      - name: Package and release
+        uses: BigWigsMods/packager@v2
+        env:
+          GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
