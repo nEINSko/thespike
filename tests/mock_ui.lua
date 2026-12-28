@@ -164,7 +164,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 10, "TOC hat 10 Lua-Dateien, hat " .. #toc)
+check(#toc == 12, "TOC hat 12 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end

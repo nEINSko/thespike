@@ -16,17 +16,33 @@ function ns.Settings()
 end
 
 -- Liefert Liste { {key=, c=, source=}, ... } sortiert nach Schlüssel ("Realm-Name").
--- source = "local" (eigener Account). Später z. B. "guild" für gesyncte Chars anderer Spieler.
+-- source = "own" (eigene Chars, db.chars) oder "guild" (gesyncte Chars von Gildenmitgliedern,
+-- db.guild[<Gilde>]; zusätzlich from=<Absender>, stamp=, got=).
 function ns.GetAllChars()
   local list = {}
   local db = ns.DB()
+  local mine = {}
   if db and type(db.chars) == "table" then
     for key, c in pairs(db.chars) do
-      if type(c) == "table" then list[#list + 1] = { key = key, c = c, source = "local" } end
+      if type(c) == "table" then
+        list[#list + 1] = { key = key, c = c, source = "own" }
+        mine[key] = true
+      end
     end
   end
-  -- Hook für Sync: hier db.guild[...] anhängen (gleiche Struktur wie db.chars).
-  table.sort(list, function(a, b) return a.key:lower() < b.key:lower() end)
+  if ns.Sync and ns.Sync.GuildEntries then
+    local ok, extra = pcall(ns.Sync.GuildEntries)
+    if ok and type(extra) == "table" then
+      for _, e in ipairs(extra) do
+        if not mine[e.key] then list[#list + 1] = e end
+      end
+    end
+  end
+  table.sort(list, function(a, b)
+    local x, y = a.key:lower(), b.key:lower()
+    if x ~= y then return x < y end
+    return a.source < b.source
+  end)
   return list
 end
 

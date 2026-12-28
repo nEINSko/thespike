@@ -6,7 +6,7 @@ ns = ns or {}
 local L = ns.L or setmetatable({}, { __index = function(_, k) return tostring(k) end })
 
 local WIN_NAME = "TheSpikeMainFrame"
-local WIN_W, WIN_H = 760, 500
+local WIN_W, WIN_H = 760, 530
 local ROW_H = 18
 local SCROLL_W = 16
 
@@ -272,10 +272,11 @@ local function BuildCharsTab(panel)
   tab.list = NewList(panel, {
     rows = 21,
     columns = {
-      { w = 100, title = L.COL_NAME }, { w = 90, title = L.COL_REALM }, { w = 75, title = L.COL_CLASS },
-      { w = 35, title = L.COL_LEVEL, justify = "CENTER" }, { w = 100, title = L.COL_GUILD },
-      { w = 230, title = L.COL_PROFS }, { w = 86, title = L.COL_UPDATED },
+      { w = 95, title = L.COL_NAME }, { w = 80, title = L.COL_REALM }, { w = 70, title = L.COL_CLASS },
+      { w = 33, title = L.COL_LEVEL, justify = "CENTER" }, { w = 85, title = L.COL_GUILD },
+      { w = 190, title = L.COL_PROFS }, { w = 95, title = L.COL_UPDATED }, { w = 88, title = L.COL_SOURCE },
     },
+    onEnter = function(row, d) UI.ShowCharTooltip(row, d) end,
   })
   tab.list:Place(panel, 0, 0)
   tab.footer = NewFont(panel, "GameFontDisableSmall")
@@ -285,20 +286,7 @@ local function BuildCharsTab(panel)
   tab.empty:SetText(L.NO_CHARS)
 
   function tab.Refresh()
-    local rows, chars = {}, ns.GetAllChars()
-    for _, e in ipairs(chars) do
-      local c = e.c
-      local name, realm = ns.SplitKey(e.key)
-      local profs = {}
-      for _, p in ipairs(c.professions or {}) do
-        profs[#profs + 1] = tostring(p.name) .. " " .. tostring(p.skill or 0)
-      end
-      rows[#rows + 1] = { payload = e.key, cols = {
-        ClassColored(c.class, name), realm, ClassColored(c.class, ClassName(c.class)),
-        tostring(c.level or "?"), c.guild or L.NO_GUILD,
-        #profs > 0 and table.concat(profs, ", ") or L.NO_PROF, FormatTime(c.updated),
-      } }
-    end
+    local rows = ns.UI.CharRows()
     tab.list:SetData(rows)
     tab.empty:SetShown(#rows == 0)
     tab.footer:SetText(string.format(L.CHARS_COUNT, #rows))
@@ -328,7 +316,7 @@ local function BuildProfsTab(panel)
       for _, item in ipairs(prof.list) do
         local name, realm = ns.SplitKey(item.entry.key)
         rows[#rows + 1] = { cols = {
-          "   " .. ClassColored(item.entry.c.class, name), realm,
+          "   " .. ns.UI.CharName(item.entry, name), realm,
           item.skill .. " / " .. item.max, tostring(ns.CountRecipes(item.entry.c, prof.name)),
         } }
       end
@@ -390,19 +378,9 @@ local function BuildRecipesTab(panel)
   tab.empty:SetPoint("CENTER", panel, "CENTER", 0, 40)
 
   function tab.ShowDetail(g)
-    if not g then
-      tab.detailTitle:SetText(L.DETAIL_HINT)
-      tab.detailText:SetText("")
-      return
-    end
-    tab.detailTitle:SetText(g.name .. "  |cff999999(" .. g.prof .. ")|r")
-    local lines = { L.DETAIL_CRAFTERS }
-    for i, ch in ipairs(g.chars) do
-      if i > 6 then lines[#lines + 1] = string.format(L.DETAIL_MORE, #g.chars - 6) break end
-      local name, realm = ns.SplitKey(ch.entry.key)
-      lines[#lines + 1] = "  " .. ClassColored(ch.entry.c.class, name) .. "  |cff999999" .. realm .. ", " .. g.prof .. " " .. ch.skill .. "/" .. ch.max .. "|r"
-    end
-    tab.detailText:SetText(table.concat(lines, "\n"))
+    local title, text = ns.UI.RecipeDetail(g)
+    tab.detailTitle:SetText(title)
+    tab.detailText:SetText(text)
   end
 
   function tab.Refresh()
@@ -412,7 +390,7 @@ local function BuildRecipesTab(panel)
     local rows = {}
     for _, g in ipairs(hits) do
       local names = {}
-      for _, ch in ipairs(g.chars) do names[#names + 1] = ClassColored(ch.entry.c.class, (ns.SplitKey(ch.entry.key))) end
+      for _, ch in ipairs(g.chars) do names[#names + 1] = ns.UI.CharName(ch.entry, (ns.SplitKey(ch.entry.key))) end
       rows[#rows + 1] = { payload = g, recipe = g, cols = { g.name, g.prof, table.concat(names, ", ") } }
     end
     tab.list.selected = nil
@@ -462,6 +440,7 @@ local function SelectTab(key)
     end
     SetColor(t.button.bg, active and 0.25 or 0.1, active and 0.22 or 0.1, active and 0.1 or 0.12, 0.95)
     if active and t.ui.Refresh then t.ui.Refresh() end
+    if active and win.RefreshSync then win.RefreshSync() end
   end
 end
 
@@ -547,6 +526,28 @@ local function Build()
     local entry = { key = def.key, label = def.label, button = b, panel = panel, ui = ui }
     f.tabs[#f.tabs + 1] = entry
     b:SetScript("OnClick", Guard(function() SelectTab(def.key) end))
+  end
+
+  -- Sync-Zeile unten: Status, Schalter, Button
+  f.syncText = NewFont(f, "GameFontHighlightSmall")
+  f.syncText:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 16)
+  local sb = SafeFrame("Button", nil, f, "UIPanelButtonTemplate")
+  sb:SetSize(130, 22)
+  sb:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 12)
+  if sb.SetText then sb:SetText(L.SYNC_BUTTON) end
+  sb:SetScript("OnClick", Guard(function() if ns.Sync then ns.Sync.SyncNow() end end))
+  f.syncButton = sb
+  local sc = SafeFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+  sc:SetSize(22, 22)
+  sc:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -250, 12)
+  sc:SetScript("OnClick", Guard(function(self) if ns.Sync then ns.Sync.SetEnabled(self:GetChecked() and true or false) end end))
+  local scText = NewFont(f, "GameFontNormalSmall")
+  scText:SetPoint("LEFT", sc, "RIGHT", 2, 0)
+  scText:SetText(L.SYNC_CHECK)
+  f.syncCheck = sc
+  function f.RefreshSync()
+    f.syncText:SetText(ns.UI.SyncStatusText())
+    f.syncCheck:SetChecked(ns.Sync and ns.Sync.Enabled() or false)
   end
 
   -- ESC schließt

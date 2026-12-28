@@ -39,6 +39,25 @@ end
 
 ns.Commands.window = function() if ns.ToggleWindow then ns.ToggleWindow() end end
 
+-- /spike sync [an|aus|jetzt]: ohne Argument Status im Chat.
+ns.Commands.sync = function(arg)
+  arg = (arg or ""):lower()
+  local S = ns.Sync
+  if not S then P("Sync-Modul nicht geladen.") return end
+  if arg == "an" or arg == "ein" then S.SetEnabled(true)
+  elseif arg == "aus" then S.SetEnabled(false)
+  elseif arg == "jetzt" or arg == "abgleichen" then S.SyncNow()
+  elseif arg == "" or arg == "status" then
+    P(S.StatusLine())
+    local n = 0
+    for _, e in ipairs(ns.GetAllChars()) do if e.source == "guild" then n = n + 1 end end
+    P("Gilde: " .. tostring(S.DisplayGuild() or "-") .. " | fremde Chars: " .. n .. " | Queue: " .. ns.Comm.QueueLength()
+      .. " | Prefix registriert: " .. (ns.Comm.registered and "ja" or "nein"))
+  else
+    P(ns.L.SYNC_USAGE)
+  end
+end
+
 ns.Commands.stil = function(arg)
   arg = (arg or ""):lower()
   if arg == "blizzard" then ns.SetStyle("blizzard")
@@ -156,6 +175,11 @@ ns.Commands.debug = function()
   -- Fensterstil
   P("Fensterstil: aktiv " .. tostring(ns.ActiveStyle()) .. ", gewählt " .. tostring(ns.GetStyle())
     .. " | Blizzard-Bau: " .. (ns.blizzFailed and ("|cffff4444gescheitert:|r " .. tostring(ns.blizzError)) or "ok/nicht versucht"))
+
+  -- Gildensync
+  if ns.Sync then
+    for _, line in ipairs(ns.Sync.DebugLines()) do P(line) end
+  end
 end
 
 ns.Commands.help = function()

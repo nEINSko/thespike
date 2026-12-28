@@ -14,7 +14,7 @@ local WIN_NAME = "TheSpikeBlizzFrame"
 local DEF_W, DEF_H = 860, 580
 local MIN_W, MIN_H, MAX_W, MAX_H = 600, 380, 1300, 900
 local ROW_H = 20
-local FOOT_H = 26
+local FOOT_H = 50
 local TONE_INSET = { 0.14, 0.13, 0.12, 0.70 }
 
 local Blizz = {}
@@ -185,9 +185,9 @@ local function BuildCharsTab(panel)
   local tab = {}
   tab.list = NewList(panel, { columns = {
     { weight = 12, title = L.COL_NAME }, { weight = 11, title = L.COL_REALM }, { weight = 10, title = L.COL_CLASS },
-    { weight = 5, title = L.COL_LEVEL, justify = "CENTER" }, { weight = 13, title = L.COL_GUILD },
-    { weight = 32, title = L.COL_PROFS }, { weight = 12, title = L.COL_UPDATED },
-  } })
+    { weight = 5, title = L.COL_LEVEL, justify = "CENTER" }, { weight = 12, title = L.COL_GUILD },
+    { weight = 28, title = L.COL_PROFS }, { weight = 11, title = L.COL_UPDATED }, { weight = 9, title = L.COL_SOURCE },
+  }, onEnter = function(row, d) UI.ShowCharTooltip(row, d) end })
   tab.empty = NewFont(panel, "GameFontDisable", "CENTER")
   tab.empty:SetPoint("CENTER", panel, "CENTER", 0, 0)
   tab.empty:SetText(L.NO_CHARS)
@@ -321,6 +321,7 @@ local function SelectTab(key)
     if active then
       pcall(PanelTemplates_SetTab, win, i)
       if t.ui.Refresh then t.ui.Refresh() end
+      if win.RefreshSync then win.RefreshSync() end
     end
   end
 end
@@ -390,6 +391,28 @@ local function Build()
   cbText:SetPoint("LEFT", cb, "RIGHT", 2, 0)
   cbText:SetText(L.STYLE_USE_FLAT)
   f.styleCheck = cb
+
+  -- Sync-Zeile: Statustext, Schalter "Sync aktiv", Button "Jetzt abgleichen"
+  f.syncText = NewFont(f, "GameFontHighlightSmall")
+  f.syncText:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 10, 32)
+  local sc = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+  sc:SetSize(22, 22)
+  sc:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -250, 28)
+  sc:SetScript("OnClick", Guard(function(self) if ns.Sync then ns.Sync.SetEnabled(self:GetChecked() and true or false) end end))
+  local scText = NewFont(f, "GameFontNormalSmall")
+  scText:SetPoint("LEFT", sc, "RIGHT", 2, 0)
+  scText:SetText(L.SYNC_CHECK)
+  f.syncCheck = sc
+  local sb = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  sb:SetSize(130, 22)
+  sb:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 28)
+  sb:SetText(L.SYNC_BUTTON)
+  sb:SetScript("OnClick", Guard(function() if ns.Sync then ns.Sync.SyncNow() end end))
+  f.syncButton = sb
+  function f.RefreshSync()
+    f.syncText:SetText(UI.SyncStatusText())
+    f.syncCheck:SetChecked(ns.Sync and ns.Sync.Enabled() or false)
+  end
 
   f.tabs = {}
   for i, def in ipairs(TAB_DEFS) do

@@ -1,0 +1,381 @@
+-- Mock-Lauf Gildensync: mehrere simulierte Clients (A, B, ...) im selben Lua-Zustand.
+-- Jeder Client hat eigenen Namespace (ns), eigene SavedVariables und eigene Fake-API; vor jedem Aufruf
+-- werden die globalen Werte (TheSpikeDB, UnitName, ChatThrottleLib, ...) auf den Client umgeschaltet.
+-- Ein Fake-Netz verbindet die Clients (GUILD = an alle, WHISPER = an das Ziel).
+local ROOT = ROOT_DIR
+local fails, checks = 0, 0
+local function check(cond, msg)
+  checks = checks + 1
+  if not cond then fails = fails + 1 print("FAIL: " .. msg) end
+end
+
+-- ---------------------------------------------------------------- Fake-Welt
+local function newFrame()
+  local f = { _scripts = {} }
+  function f:SetScript(n, fn) self._scripts[n] = fn end
+  function f:GetScript(n) return self._scripts[n] end
+  function f:GetWidth() return 100 end
+  function f:GetHeight() return 100 end
+  function f:GetCenter() return 500, 400 end
+  function f:IsShown() return self._shown and true or false end
+  function f:GetText() return self._text or "" end
+  function f:SetText(t) self._text = t end
+  return setmetatable(f, { __index = function(_, k)
+    if type(k) == "string" and k:match("^%u") then return function(self) return self end end
+  end })
+end
+function CreateFrame() return newFrame() end
+UIParent, Minimap, GameTooltip = newFrame(), newFrame(), newFrame()
+SlashCmdList, UISpecialFrames, CHAT = {}, {}, {}
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) CHAT[#CHAT + 1] = m end }
+RAID_CLASS_COLORS = {}
+function GetRealmName() return "" end -- Realm leer: Fallback "Forever"
+function UnitClass() return "Mage", "MAGE" end
+function UnitRace() return "Human", "Human" end
+function UnitLevel() return 60 end
+function GetAddOnMetadata() return "0.4.0" end
+function GetBuildInfo() return "1.60.1", "71619", "x", 16001 end
+function GetCursorPosition() return 600, 500 end
+function GetSpellInfo(id) return "Zauber" .. id end
+date, time = os.date, os.time
+issecretvalue = function(v) return v == "GEHEIM" end
+
+local toc = {}
+for line in io.lines(ROOT .. "/" .. TOC) do
+  if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
+end
+local function loadfile_(rel, ns)
+  local f = assert(io.open(ROOT .. "/" .. rel, "rb"))
+  local src = f:read("a") f:close()
+  local chunk, err = _G.load(src, "@" .. rel)
+  assert(chunk, err)
+  return chunk("TheSpike", ns)
+end
+
+local net, clients, byName = {}, {}, {}
+local ROSTER = { "Anna", "Berta", "Spammer", "Carl", "Zed" }
+local cur
+
+local function enter(c)
+  cur = c
+  _G.TheSpikeDB = c.db
+  _G.UnitName = function() return c.name end
+  _G.GetGuildInfo = function() return c.guild end
+  _G.IsInGuild = function() return c.guild ~= nil end
+  _G.ChatThrottleLib = c.ctl
+  _G.C_ChatInfo = c.api
+  _G.GetNumGuildMembers = function() return #ROSTER end
+  _G.GetGuildRosterInfo = function(i)
+    local n = ROSTER[i]
+    return n and (n .. "-Forever"), "Mitglied", 1, 60, "Mage", "Zone", "", "", n == "Anna" or n == "Berta"
+  end
+end
+local function on(c, fn, ...)
+  enter(c)
+  local r = table.pack(pcall(fn, ...))
+  c.db = _G.TheSpikeDB
+  if not r[1] then check(false, c.name .. ": Fehler " .. tostring(r[2])) return nil end
+  return table.unpack(r, 2, r.n)
+end
+
+local function newClient(name, opts)
+  opts = opts or {}
+  local c = { name = name, guild = "VALORANT", regs = {}, direct = {} }
+  c.api = {
+    RegisterAddonMessagePrefix = function(p) c.regs[p] = true return true end,
+    SendAddonMessage = function(prefix, text, chan, target)
+      c.direct[#c.direct + 1] = { t = c.ns.Comm.Now(), text = text }
+      return 0
+    end,
+  }
+  if not opts.noCtl then
+    c.ctl = { SendAddonMessage = function(_, prio, prefix, text, chan, target)
+      check(#prefix + 1 + #text <= 255, "Nachricht <= 255 Zeichen (" .. #text .. ")")
+      check(#prefix <= 16, "Prefix <= 16 Zeichen")
+      check(chan == "GUILD" or chan == "WHISPER", "Kanal GUILD/WHISPER")
+      c.sent = (c.sent or 0) + 1
+      net[#net + 1] = { from = c, prefix = prefix, text = text, chan = chan, target = target }
+    end }
+  end
+  c.ns = {}
+  enter(c)
+  for _, rel in ipairs(toc) do
+    local ok, err = pcall(loadfile_, rel, c.ns)
+    check(ok, name .. ": laden " .. rel .. ": " .. tostring(err))
+  end
+  c.ns.frame._scripts.OnEvent(c.ns.frame, "ADDON_LOADED", "TheSpike")
+  c.db = _G.TheSpikeDB
+  c.slash = SlashCmdList.THESPIKE
+  c.ns.Comm.rand = function(lo) return lo end -- deterministisch: kürzeste Verzögerung, immer Responder
+  if not opts.isolated then clients[#clients + 1] = c byName[name] = c end
+  return c
+end
+local function fireEv(c, ev, ...)
+  local args = table.pack(...)
+  on(c, function() c.ns.frame._scripts.OnEvent(c.ns.frame, ev, table.unpack(args, 1, args.n)) end)
+end
+local function inject(c, chan, sender, text)
+  fireEv(c, "CHAT_MSG_ADDON", "TheSpike", text, chan, sender)
+end
+
+local function deliver()
+  while #net > 0 do
+    local batch = net
+    net = {}
+    for _, m in ipairs(batch) do
+      local sender = m.from.name .. "-Forever"
+      if m.chan == "GUILD" then
+        for _, c in ipairs(clients) do if c.guild then inject(c, "GUILD", sender, m.text) end end
+      else
+        local t = byName[(m.target or ""):match("^([^%-]+)") or ""]
+        if t then inject(t, "WHISPER", sender, m.text) end
+      end
+    end
+  end
+end
+local function run(seconds, dt)
+  dt = dt or 0.5
+  for _ = 1, math.floor(seconds / dt) do
+    for _, c in ipairs(clients) do on(c, c.ns.Comm.Tick, dt) end
+    deliver()
+  end
+end
+local function guildOf(c)
+  local gt = c.db and c.db.guild and c.db.guild.VALORANT
+  return gt or {}
+end
+local function count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+
+-- ---------------------------------------------------------------- Aufbau
+local A, B = newClient("Anna"), newClient("Berta")
+check(A.ns.Sync and A.ns.Comm, "Sync und Comm geladen")
+check(count(A.db.guild) == 0, "db.guild existiert (leer)")
+fireEv(A, "PLAYER_ENTERING_WORLD") fireEv(B, "PLAYER_ENTERING_WORLD")
+check(A.regs.TheSpike and B.regs.TheSpike, "Prefix registriert")
+
+-- A hat Daten (Berufe + viele Rezepte), B nur seinen leeren Char
+on(A, function()
+  local ch = A.ns.GetChar(true)
+  ch.professions = { { name = "Schneiderei", skill = 300, max = 300 }, { name = "Verzauberkunst", skill = 150, max = 225 } }
+  local r1, r2, id = {}, {}, 1000
+  for i = 1, 300 do id = id + (i * 37) % 500 + 1 r1[id] = "Rezept " .. id end
+  for i = 1, 40 do r2[20000 + i * 7] = "Verz " .. i end
+  ch.recipes = { Schneiderei = r1, Verzauberkunst = r2 }
+  ch.updated = os.time()
+  A.r1count = 300
+end)
+on(B, function() local ch = B.ns.GetChar(true) ch.professions = {} ch.recipes = {} end)
+
+run(60)
+local ba = guildOf(B)["Forever-Anna"]
+check(ba ~= nil, "B hat Anna nach dem Austausch")
+check(ba and ba.from == "Anna" and ba.level == 60 and ba.class == "MAGE", "B: Felder von Anna (from/level/class)")
+check(ba and #ba.professions == 2, "B: 2 Berufe von Anna")
+check(ba and #ba.rids.Schneiderei == 300 and #ba.rids.Verzauberkunst == 40, "B: alle Rezept-IDs angekommen")
+check(guildOf(A)["Forever-Berta"] ~= nil, "A hat Berta (beide Richtungen)")
+check(guildOf(A)["Forever-Anna"] == nil and guildOf(B)["Forever-Berta"] == nil, "kein Selbst-Echo in db.guild")
+check(A.ns.Sync.stats.echo > 0, "Selbst-Echo wird erkannt und ignoriert")
+check(B.ns.Sync.stats.requests >= 1 and A.ns.Sync.stats.served >= 1, "G-Anfrage und Auslieferung gezählt")
+check(A.db.chars["Forever-Anna"] and not A.db.chars["Forever-Berta"], "db.chars bleibt eigen")
+
+-- GetAllChars, UI, Suche auf B
+local all = on(B, B.ns.GetAllChars)
+local own, guild = 0, 0
+for _, e in ipairs(all) do if e.source == "own" then own = own + 1 elseif e.source == "guild" then guild = guild + 1 end end
+check(own == 1 and guild == 1, "GetAllChars: 1 own + 1 guild, ist " .. own .. "/" .. guild)
+local rows = on(B, B.ns.UI.CharRows)
+local found
+for _, r in ipairs(rows) do if r.entry.source == "guild" then found = r end end
+check(found and #found.cols == 8 and found.cols[8]:find("Anna"), "Zeile fremder Char hat Quelle 'von Anna'")
+check(found and found.cols[7]:find("gerade") or found.cols[7]:find("vor"), "Alter in Zeile")
+local idx = on(B, B.ns.BuildRecipeIndex)
+local hits = on(B, B.ns.SearchRecipes, idx, "Zauber10")
+local viaGuild = false
+for _, g in ipairs(hits or {}) do for _, ch in ipairs(g.chars) do if ch.entry.source == "guild" then viaGuild = true end end end
+check(viaGuild, "Rezeptsuche findet Rezepte fremder Chars")
+on(B, B.slash, "sync") on(B, B.slash, "debug")
+local txt = table.concat(CHAT, "\n")
+check(txt:find("Sync: %d+ Mitglieder mit Addon"), "/spike sync zeigt Statuszeile")
+check(txt:find("registriert: ja"), "/spike debug: Prefix registriert")
+check(on(B, B.ns.Sync.StatusLine):find("Chars"), "StatusLine")
+check(on(B, B.ns.Sync.FormatAge, os.time() - 7200):find("2 h"), "Alter 'vor 2 h'")
+
+-- ---------------------------------------------------------------- Änderung bei A, ohne Änderung kein Verkehr
+local sentBefore = A.sent
+run(120)
+check(A.sent == sentBefore, "ohne Änderung sendet A nichts (Prüfsumme gleich): " .. tostring(A.sent - sentBefore))
+on(A, function()
+  local ch = A.ns.GetChar(true)
+  ch.recipes.Schneiderei[99999] = "Neues Rezept"
+  ch.level = 61
+  ch.updated = os.time() + 10
+end)
+run(90)
+local ba2 = guildOf(B)["Forever-Anna"]
+check(ba2 and #ba2.rids.Schneiderei == 301 and ba2.level == 61, "Änderung bei A kommt bei B an")
+check(ba2 and ba2.stamp > ba.stamp, "Stempel wurde größer")
+
+-- ---------------------------------------------------------------- Ungültiges, Fremdes, Spam
+local before = count(guildOf(B))
+local errs = #B.ns.Comm.errors
+local function rej() local n = 0 for _, v in pairs(B.ns.Sync.rejects) do n = n + v end return n end
+local r0 = rej()
+inject(B, "GUILD", "Anna-Forever", string.rep("x", 300))
+check(rej() == r0 + 1, "übergroße Nachricht verworfen")
+inject(B, "GUILD", "Anna-Forever", "Z:neuer Typ aus der Zukunft")
+check(rej() == r0 + 1, "unbekannter Typ still ignoriert")
+inject(B, "GUILD", "Anna-Forever", "S:foo:bar:baz")
+check(B.ns.Sync.rejects["S-Eintrag ungültig"], "S mit Müll verworfen")
+inject(B, "GUILD", "Anna-Forever", "S:" .. string.rep("Forever-X:1700000000:deadbeef,", 40))
+check(B.ns.Sync.rejects["Länge"], "übergroße S-Liste verworfen")
+inject(B, "WHISPER", "Fremder-Forever", "H:1:0.4.0")
+check(B.ns.Sync.rejects["Whisper von Nichtmitglied"], "Whisper von Nichtmitglied verworfen")
+inject(B, "WHISPER", "Anna-Forever", "D:Forever-Mallory:1700000000:deadbeef:1/1:v1~C^MAGE^Human^1^")
+check(B.ns.Sync.rejects["D unaufgefordert"], "unaufgeforderte Daten verworfen")
+inject(B, "GUILD", "Anna-Forever", "GEHEIM")
+check(B.ns.Sync.rejects["geheim"], "geheimer Wert wird nicht verarbeitet")
+inject(B, "SAY", "Anna-Forever", "H:1:0.4.0")
+check(B.ns.Sync.rejects["Kanal"], "falscher Kanal verworfen")
+inject(B, "GUILD", "Berta-Forever", "H:1:0.4.0")
+check(B.ns.Sync.stats.echo >= 1, "Echo von B an B ignoriert")
+inject(B, "GUILD", "Anna-Forever", "H:abc:" .. string.rep("v", 40))
+check(B.ns.Sync.rejects["H ungültig"], "ungültiges Hello verworfen")
+-- Parser direkt: Code/Escapes/Zahlen
+for _, bad in ipairs({
+  "v1~C^MAGE^Human^60^G~R^Kochen^zzzzzzzzz", "v1~C^MAGE^Human^999^G", "v1~C^MAGE^Human^60^|cffff0000x",
+  "v1~P^Kochen^1^1", "v2~C^MAGE^Human^60^G", "v1~C^MAGE^Human^60^G~P^Kochen^a^b",
+  "v1~C^MAGE^Human^60^G~P^Kochen^1^1~R^Kochen^0", "v1~C^MAGE^Human^60^G~R^Nix^1",
+  "os.execute('x')", "v1~C^MAGE^Human^60^G~P^" .. string.rep("n", 41) .. "^1^1",
+}) do
+  local ok = on(B, B.ns.Sync.Parse, bad)
+  check(ok == nil, "Parse verwirft: " .. bad:sub(1, 40))
+end
+local okSet = on(B, B.ns.Sync.Parse, "v1~C^MAGE^Human^60^G~X^neuer^Typ~P^Kochen^1^1")
+check(okSet and okSet.level == 60, "Parse ignoriert unbekannten Record-Typ")
+do -- zu viele Rezepte je Beruf
+  local ids = {} for i = 1, 900 do ids[i] = "1" end
+  local bigp = "v1~C^MAGE^Human^60^G~P^Kochen^1^1~R^Kochen^" .. table.concat(ids, ",")
+  check(on(B, B.ns.Sync.Parse, bigp) == nil, "Parse: mehr als 800 Rezepte je Beruf verworfen")
+end
+check(count(guildOf(B)) == before and #B.ns.Comm.errors == errs, "ungültige Nachrichten ändern nichts, keine Fehler")
+
+-- Spam: Rate-Limit je Absender (Comm-Uhr steht still)
+local rl0 = B.ns.Sync.rejects["Rate-Limit"] or 0
+for _ = 1, 100 do inject(B, "GUILD", "Spammer-Forever", "H:1:0.4.0") end
+check((B.ns.Sync.rejects["Rate-Limit"] or 0) - rl0 >= 50, "Rate-Limit greift bei Spam: " .. ((B.ns.Sync.rejects["Rate-Limit"] or 0) - rl0))
+
+-- Teilnachrichten: falsche Reihenfolge, Lücke, Doppelte, falsche Summe
+local function mkset(n)
+  local ids = {} for i = 1, n do ids[i] = 500 + i * 3 end
+  return { class = "PRIEST", race = "Human", level = 30, guild = "VALORANT",
+    professions = { { name = "Kochen", skill = 10, max = 75 } }, rids = { Kochen = ids } }
+end
+local function chunks(owner, stamp, sum, payload, size)
+  local n = math.ceil(#payload / size)
+  local out = {}
+  for i = 1, n do out[i] = string.format("D:%s:%d:%s:%d/%d:%s", owner, stamp, sum, i, n, payload:sub((i - 1) * size + 1, i * size)) end
+  return out
+end
+local function expect(c, owner, from, stamp)
+  c.ns.Sync.state.pending[owner] = { from = from, stamp = stamp, t = c.ns.Comm.Now() }
+end
+local S = B.ns.Sync
+local pl = S.Serialize(mkset(120))
+local sm = S.Checksum(pl)
+local stamp = os.time()
+local cs = chunks("Forever-Carl", stamp, sm, pl, 60)
+check(#cs >= 4, "Testdaten ergeben mehrere Stücke: " .. #cs)
+expect(B, "Forever-Carl", "Anna", stamp)
+for i = #cs, 1, -1 do inject(B, "WHISPER", "Anna-Forever", cs[i]) if i == 2 then inject(B, "WHISPER", "Anna-Forever", cs[2]) end end
+check(guildOf(B)["Forever-Carl"] and #guildOf(B)["Forever-Carl"].rids.Kochen == 120, "Stücke in umgekehrter Reihenfolge (mit Doppeltem) ergeben Set")
+-- Lücke
+local cs2 = chunks("Forever-Dora", stamp, sm, pl, 60)
+expect(B, "Forever-Dora", "Anna", stamp)
+for i = 1, #cs2 do if i ~= 3 then inject(B, "WHISPER", "Anna-Forever", cs2[i]) end end
+check(guildOf(B)["Forever-Dora"] == nil, "Lücke -> nichts gespeichert")
+run(100)
+check(count(S.state.partial) == 0 and count(S.state.pending) == 0, "Teiltransfer verfällt nach Timeout")
+-- falsche Summe
+local cs3 = chunks("Forever-Emil", stamp, "deadbeef", pl, 60)
+expect(B, "Forever-Emil", "Anna", stamp)
+for i = 1, #cs3 do inject(B, "WHISPER", "Anna-Forever", cs3[i]) end
+check(guildOf(B)["Forever-Emil"] == nil and S.rejects["Prüfsumme"], "falsche Prüfsumme verworfen")
+-- falscher Absender für Stück
+local cs4 = chunks("Forever-Fritz", stamp, sm, pl, 60)
+expect(B, "Forever-Fritz", "Anna", stamp)
+for i = 1, #cs4 do inject(B, "WHISPER", "Carl-Forever", cs4[i]) end
+check(guildOf(B)["Forever-Fritz"] == nil, "Stücke von anderem Absender als dem Angefragten verworfen")
+-- Ungültige Stücknummern
+inject(B, "WHISPER", "Anna-Forever", "D:Forever-Carl:" .. stamp .. ":" .. sm .. ":5/2:abc")
+inject(B, "WHISPER", "Anna-Forever", "D:Forever-Carl:" .. stamp .. ":" .. sm .. ":0/2:abc")
+inject(B, "WHISPER", "Anna-Forever", "D:Forever-Carl:99999999999999:" .. sm .. ":1/2:abc")
+check(#B.ns.Comm.errors == errs, "defekte D-Nachrichten verursachen keine Fehler")
+-- eigener Char darf nicht überschrieben werden
+expect(B, "Forever-Berta", "Anna", stamp)
+for _, m in ipairs(chunks("Forever-Berta", stamp, sm, pl, 60)) do inject(B, "WHISPER", "Anna-Forever", m) end
+check(guildOf(B)["Forever-Berta"] == nil, "fremde Daten überschreiben eigenen Char nie")
+
+-- Protokollversion 2: kein Antwortverkehr, Hello wird gemerkt
+local sent0 = B.sent or 0
+inject(B, "GUILD", "Carl-Forever", "H:2:9.9.9")
+run(15)
+check((B.sent or 0) == sent0, "Hello neuerer Protokollversion bleibt unbeantwortet")
+check(B.ns.Sync.state.peers.Carl and B.ns.Sync.state.peers.Carl.proto == 2, "Peer mit Protokoll 2 vermerkt")
+
+-- Schalter aus: nichts angenommen
+on(B, B.ns.Sync.SetEnabled, false)
+local peersBefore = count(S.state.peers)
+inject(B, "GUILD", "Neu-Forever", "H:1:0.4.0")
+check(count(S.state.peers) == peersBefore, "Sync aus: Nachricht ignoriert")
+on(B, B.ns.Sync.SetEnabled, true)
+check(B.ns.Sync.Enabled() and B.db.settings.syncEnabled == true, "Sync wieder an")
+
+-- Aufräumen: 30 Tage ohne Update, nicht im Roster
+local gtB = guildOf(B)
+local old = os.time() - 40 * 86400
+local function oldEntry(from) return { class = "MAGE", race = "Human", level = 5, guild = "", professions = {}, rids = {}, stamp = old, got = old, sum = "00000000", from = from } end
+gtB["Forever-Verlassen"] = oldEntry("Niemand")
+gtB["Forever-Spammer"] = oldEntry("Niemand") -- Besitzer steht im Roster -> bleibt
+gtB["Forever-Neu"] = oldEntry("Niemand") gtB["Forever-Neu"].got = os.time() gtB["Forever-Neu"].stamp = os.time()
+on(B, B.ns.Sync.UpdateRoster, true)
+local removed = on(B, B.ns.Sync.Cleanup)
+check(gtB["Forever-Verlassen"] == nil and removed >= 1, "Ausgetretenes Mitglied nach 30 Tagen gelöscht")
+check(gtB["Forever-Spammer"] ~= nil and gtB["Forever-Neu"] ~= nil, "Mitglied im Roster / frischer Eintrag bleibt")
+-- Roster leer -> nie löschen
+local savedRoster = B.ns.Sync.roster.count
+B.ns.Sync.roster.count = 0
+gtB["Forever-Verlassen2"] = oldEntry("Niemand")
+on(B, B.ns.Sync.Cleanup)
+check(gtB["Forever-Verlassen2"] ~= nil, "ohne verlässliches Roster wird nichts gelöscht")
+B.ns.Sync.roster.count = savedRoster
+
+-- Online-Status aus dem Roster
+check(on(B, B.ns.Sync.IsOnline, "Anna") == true and on(B, B.ns.Sync.IsOnline, "Zed") == false, "Online-Status aus Roster")
+
+-- ---------------------------------------------------------------- Throttling ohne ChatThrottleLib
+local T = newClient("Tom", { noCtl = true, isolated = true })
+fireEv(T, "PLAYER_ENTERING_WORLD")
+check(on(T, T.ns.Comm.SendMode) == "C_ChatInfo", "Fallback ohne ChatThrottleLib: C_ChatInfo")
+on(T, function() for i = 1, 60 do T.ns.Comm.Send("GUILD", nil, "H:1:t" .. i, "BULK") end end)
+check(on(T, T.ns.Comm.QueueLength) >= 60, "Queue nimmt 60 Nachrichten")
+on(T, T.ns.Comm.Tick, 0.1)
+check(#T.direct <= 10 and #T.direct >= 10, "Burst: genau 10 in der ersten Sekunde, ist " .. #T.direct)
+for _ = 1, 49 do on(T, T.ns.Comm.Tick, 0.1) end -- bis t = 5 s
+check(#T.direct <= 10 + 5, "danach 1/s: nach 5 s höchstens 15, ist " .. #T.direct)
+check(#T.direct >= 14, "danach 1/s: nach 5 s mindestens 14, ist " .. #T.direct)
+-- zu lange Nachricht wird abgelehnt statt gesendet
+check(on(T, T.ns.Comm.Send, "GUILD", nil, string.rep("a", 300), "NORMAL") == false, "zu lange Nachricht abgelehnt")
+-- Drosselung des Clients (Antwort 'throttled') -> Wiederholung
+T.api.SendAddonMessage = function() T.thr = (T.thr or 0) + 1 return 3 end
+for _ = 1, 100 do on(T, T.ns.Comm.Tick, 0.1) end
+check(T.thr and T.thr >= 1 and T.thr < 20, "Drosselantwort: wenige Wiederholungen statt Dauerfeuer: " .. tostring(T.thr))
+
+-- ---------------------------------------------------------------- Quelltext-Regeln
+for _, rel in ipairs({ "Sync.lua", "Comm.lua" }) do
+  local f = assert(io.open(ROOT .. "/" .. rel, "rb")) local src = f:read("a") f:close()
+  check(not src:find("loadstring") and not src:find("[^%w_.]load%s*%(") and not src:find("RunScript") and not src:find("dofile"),
+    rel .. ": kein loadstring/load/RunScript")
+end
+
+print(string.format("Sync: %d Checks, %d Fehler", checks, fails))
+return fails

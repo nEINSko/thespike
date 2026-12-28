@@ -149,6 +149,7 @@ local function InitDB()
   end
   db.version = db.version or ns.DB_VERSION
   db.chars = db.chars or {}
+  if type(db.guild) ~= "table" then db.guild = {} end -- Gildensync (v0.4): fremde Daten getrennt von db.chars
   -- Migration: Keys mit leerem Realm ("-Name") auf Platzhalter-Realm umstellen.
   local fix = {}
   for key in pairs(db.chars) do

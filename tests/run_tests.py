@@ -35,4 +35,13 @@ for toc in ("TheSpike.toc", "TheSpike_Forever.toc"):
         if "Fehler" in m or "UI-Fehler" in m:
             print("Chat-Fehler:", m)
     rc |= 1 if fails else 0
+
+# 4) Gildensync-Mock: mehrere simulierte Clients, Fake-Netz
+for toc in ("TheSpike.toc", "TheSpike_Forever.toc"):
+    rt = LuaRuntime()
+    g = rt.globals()
+    g.ROOT_DIR = str(ROOT); g.TOC = toc
+    print("--- Sync-Lauf", toc)
+    fails = rt.execute((ROOT / "tests" / "mock_sync.lua").read_text(encoding="utf-8"))
+    rc |= 1 if fails else 0
 sys.exit(rc)

@@ -1,6 +1,6 @@
-# The Spike – Gilden-Addon v0.3.2
+# The Spike – Gilden-Addon v0.4.0
 
-Erfasst pro Char Basisdaten, Berufe und gelernte Rezepte (lokal, **kein Gildensync in v0.3**).
+Erfasst pro Char Basisdaten, Berufe und gelernte Rezepte und teilt sie per **Gildensync** mit Gildenmitgliedern, die The Spike ebenfalls haben.
 Ziel-Client: WoW Forever (Patch 1.60.1, `## Interface: 16001`). Defensiv programmiert: fehlende APIs
 führen zu einer Chat-Meldung, nicht zu einem Lua-Fehler.
 
@@ -27,7 +27,7 @@ Daten liegen in `WTF/Account/<ACCOUNT>/SavedVariables/TheSpikeDB.lua` (account-w
 | `/spike minimap` | Minimap-Button aus-/einblenden |
 | `/spike debug` | Clientversion und welche APIs vorhanden sind |
 
-## Bedienung (v0.3)
+## Bedienung (v0.4)
 - Fenster: `/spike` oder Linksklick auf den Minimap-Button. Verschiebbar (ziehen), Position wird gespeichert, ESC oder X schließt.
 - Tab **Chars**: alle gespeicherten Chars (Klasse in Klassenfarbe, Level, Gilde, Berufe mit Skill, Stand).
 - Tab **Berufe**: pro Beruf die Chars mit Skill (bester zuerst) und Rezeptzahl.
@@ -52,7 +52,7 @@ Liefert `GetRealmName()` in Forever einen leeren Namen, lautet der Char-Key `For
 Optik (Rahmen, Schriftgrößen, Spaltenbreiten, abgeschnittene Texte), Scrollen/Slider-Gefühl, Minimap-Button (Position, Ziehen, Icon/Rahmen), Tooltips (Spell-/Enchant-Hyperlink für Rezept-IDs), Suchfeld (Fokus/ESC), Klassenfarben/-namen, Verhalten von `GetRealmName` in Forever.
 
 ## Teststeps für Spieler
-1. Einloggen: Chatmeldung „The Spike: v0.3.0 geladen“. `/spike chars` zeigt den Char mit Berufen.
+1. Einloggen: Chatmeldung „The Spike: v0.4.0 geladen“. `/spike chars` zeigt den Char mit Berufen.
 2. Berufsfenster öffnen (jeden Beruf einzeln, Verzauberkunst ggf. extra). Erwartet:
    „<Beruf>: N Rezepte gespeichert (…)“. Dann `/spike status` und `/spike find <Teil eines Rezeptnamens>`.
 3. `/spike debug` ausführen und die Ausgabe (Zeilen „Vorhanden“/„Fehlt“) an den Entwickler schicken.
@@ -134,3 +134,26 @@ Prüfen: `luacheck .` (falls installiert, Konfiguration `.luacheckrc`), sonst `l
 
 ## Danksagung
 Das Vorgehen für den Blizzard-Look (Template-Vorabprüfung per `C_XMLUtil.GetTemplateInfo`, Reiter unter dem Rahmen, ScrollBox-Liste, Fallback auf ein flaches Fenster) ist dem MIT-lizenzierten Addon [Guildon](https://github.com/WoW-Forever-Addons/guildon) von DonCoohd abgeschaut. Der Code ist eigener Code, nichts wurde wörtlich übernommen.
+
+## Gildensync (v0.4)
+Kein Server: The Spike tauscht Daten über Addon-Nachrichten im **Gildenkanal** und per **Flüstern** (unsichtbar im Chat) mit anderen Gildenmitgliedern aus, die The Spike haben.
+
+**Was wird geteilt:** Charname (mit Realm-Schlüssel), Klasse, Rasse, Level, Gildenname, Berufe mit Skill und die Rezept-IDs je Beruf. **Nichts** sonst (keine Items, Gold, Positionen). Nichts geht an Spieler außerhalb der Gilde; Nachrichten werden nur von Gildenmitgliedern angenommen. Ohne Gilde passiert nichts. Ausschalten: Haken „Sync aktiv“ im Fenster oder `/spike sync aus` (dann wird nichts gesendet oder angenommen).
+
+**Anzeige:** Tab Chars hat die Spalte „Quelle“ (eigen / von <Name>), Tooltip „Gesynct von <Name>, vor 2 h“. Rezeptsuche und Berufe durchsuchen eigene und Gilden-Chars; ein grüner `*` hinter dem Namen = online (aus dem Gildenroster). Unten im Fenster: Statuszeile, Schalter „Sync aktiv“, Button „Jetzt abgleichen“.
+
+**Befehle:** `/spike sync` (Status), `/spike sync an|aus|jetzt`, `/spike debug` (Prefix, Peers, Queue, Zähler, letzte Störungen).
+
+**Daten:** Eigene Chars bleiben in `db.chars`, fremde liegen getrennt in `db.guild[<Gildenname>][<CharKey>]` (SavedVariables `TheSpikeDB`). Einträge von Spielern, die nicht mehr im Gildenroster stehen, werden nach 30 Tagen ohne Update gelöscht (nur wenn das Roster verlässlich geladen ist).
+
+**Protokoll (Version 1, Prefix `TheSpike`):**
+| Typ | Kanal | Inhalt |
+|---|---|---|
+| `H:<proto>:<addonversion>` | GUILD (Antwort `:r` per WHISPER) | Hello beim Login, 2–10 s zufällig verzögert |
+| `S:<besitzer>:<stamp>:<summe>,…` | GUILD / WHISPER | Fingerabdrücke der Sets (nur Änderungen, entprellt) |
+| `G:<besitzer>` | WHISPER | Nachfrage nach einem fehlenden/älteren Set |
+| `D:<besitzer>:<stamp>:<summe>:<i>/<n>:<daten>` | WHISPER | Antwort in Stücken, Reihenfolge egal |
+
+Daten sind reiner Text (Rezept-IDs als Delta-Liste in Basis 36), werden nie ausgeführt und feldweise geprüft. Prüfsumme, Größen- und Mengenlimits, Rate-Limit je Absender, Selbst-Echo und geheime Werte (`issecretvalue`) werden abgefangen. Versand über ChatThrottleLib, sonst eigene Queue (Burst 10, dann 1 Nachricht/s). Neuere/ältere Protokollversionen ignorieren, was sie nicht verstehen.
+
+**Nur mit echten Spielern prüfbar:** Zustellung GUILD/WHISPER in Forever, tatsächliches Throttling, Roster-Funktionen (`GetGuildRosterInfo`, `C_GuildInfo.GuildRoster`), Verhalten bei leerem `GetRealmName`.

@@ -9,5 +9,7 @@ read_globals = {
   "GetRealmName", "GetSkillLineInfo", "GetTradeSkillInfo", "GetTradeSkillLine",
   "GetTradeSkillRecipeLink", "IsInGuild", "IsTradeSkillGuild", "IsTradeSkillLinked",
   "SECONDARY_SKILLS", "SendAddonMessage", "TRADE_SKILLS", "UnitClass", "UnitLevel",
+  "C_GuildInfo", "C_Spell", "GetNumGuildMembers", "GetGuildRosterInfo", "GuildRoster", "GetSpellInfo",
+  "issecretvalue", "Enum", "RegisterAddonMessagePrefix",
   "UnitName", "UnitRace", "WOW_PROJECT_ID", "time", "date", "strlower", "wipe",
 }

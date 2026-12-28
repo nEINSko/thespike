@@ -97,6 +97,22 @@ end
 
 -- ---------------------------------------------------------------- Zeilen-Builder
 -- Zeile: { cols = {...}, payload =, header =, icon = {atlas=} | {file=} }
+-- Herkunft einer Zeile: "eigen" oder "von <Name>" (grau), Alter in UI/Tooltip.
+function UI.SourceText(e)
+  if e.source == "guild" then
+    return "|cff999999" .. string.format(L.SRC_GUILD, tostring(e.from or "?")) .. "|r"
+  end
+  return L.SRC_OWN
+end
+
+function UI.CharName(e, name)
+  local txt = UI.ClassColored(e.c.class, name)
+  if e.source == "guild" then
+    if ns.Sync and ns.Sync.IsOnline(name) then txt = txt .. " |cff33ff33*|r" end
+  end
+  return txt
+end
+
 function UI.CharRows()
   local rows = {}
   for _, e in ipairs(ns.GetAllChars()) do
@@ -107,13 +123,37 @@ function UI.CharRows()
       profs[#profs + 1] = tostring(p.name) .. " " .. tostring(p.skill or 0)
     end
     local atlas = UI.ClassIcon(c.class)
-    rows[#rows + 1] = { payload = e.key, icon = atlas and { atlas = atlas } or nil, cols = {
-      UI.ClassColored(c.class, name), realm, UI.ClassColored(c.class, UI.ClassName(c.class)),
+    rows[#rows + 1] = { payload = e.source == "guild" and (e.key .. "\1guild") or e.key, entry = e, icon = atlas and { atlas = atlas } or nil, cols = {
+      UI.CharName(e, name), realm, UI.ClassColored(c.class, UI.ClassName(c.class)),
       tostring(c.level or "?"), c.guild or L.NO_GUILD,
-      #profs > 0 and table.concat(profs, ", ") or L.NO_PROF, UI.FormatTime(c.updated),
+      #profs > 0 and table.concat(profs, ", ") or L.NO_PROF,
+      e.source == "guild" and ns.Sync.FormatAge(e.stamp) or UI.FormatTime(c.updated), UI.SourceText(e),
     } }
   end
   return rows
+end
+
+-- Tooltip für Zeilen mit fremden Daten: "von <Name>, vor 2 h"
+function UI.ShowCharTooltip(owner, d)
+  local e = d and d.entry
+  if not (e and GameTooltip) then return end
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  GameTooltip:ClearLines()
+  local name = ns.SplitKey(e.key)
+  GameTooltip:AddLine(name, 1, 1, 1)
+  if e.source == "guild" then
+    GameTooltip:AddLine(string.format(L.TIP_SYNC_FROM, tostring(e.from or "?"), ns.Sync.FormatAge(e.got or e.stamp)), 0.7, 0.7, 0.7)
+    if ns.Sync.IsOnline(name) then GameTooltip:AddLine(string.format(L.TIP_ONLINE, name), 0.2, 1, 0.2) end
+  else
+    GameTooltip:AddLine(L.SRC_OWN, 0.7, 0.7, 0.7)
+  end
+  GameTooltip:Show()
+end
+
+-- Statuszeile (Text) für beide Fenster
+function UI.SyncStatusText()
+  if ns.Sync then return ns.Sync.StatusLine() end
+  return ""
 end
 
 function UI.ProfRows()
@@ -124,7 +164,7 @@ function UI.ProfRows()
     for _, item in ipairs(prof.list) do
       local name, realm = ns.SplitKey(item.entry.key)
       rows[#rows + 1] = { cols = {
-        "   " .. UI.ClassColored(item.entry.c.class, name), realm,
+        "   " .. UI.CharName(item.entry, name), realm,
         item.skill .. " / " .. item.max, tostring(ns.CountRecipes(item.entry.c, prof.name)),
       } }
     end
@@ -136,7 +176,7 @@ function UI.RecipeRows(hits)
   local rows, icons = {}, UI.ProfIcons()
   for _, g in ipairs(hits) do
     local names = {}
-    for _, ch in ipairs(g.chars) do names[#names + 1] = UI.ClassColored(ch.entry.c.class, (ns.SplitKey(ch.entry.key))) end
+    for _, ch in ipairs(g.chars) do names[#names + 1] = UI.CharName(ch.entry, (ns.SplitKey(ch.entry.key))) end
     rows[#rows + 1] = { payload = g, recipe = g, icon = icons[g.prof] and { file = icons[g.prof] } or nil,
       cols = { g.name, g.prof, table.concat(names, ", ") } }
   end
@@ -149,7 +189,8 @@ function UI.RecipeDetail(g)
   for i, ch in ipairs(g.chars) do
     if i > 6 then lines[#lines + 1] = string.format(L.DETAIL_MORE, #g.chars - 6) break end
     local name, realm = ns.SplitKey(ch.entry.key)
-    lines[#lines + 1] = "  " .. UI.ClassColored(ch.entry.c.class, name) .. "  |cff999999" .. realm .. ", " .. g.prof .. " " .. ch.skill .. "/" .. ch.max .. "|r"
+    lines[#lines + 1] = "  " .. UI.CharName(ch.entry, name) .. "  |cff999999" .. realm .. ", " .. g.prof .. " " .. ch.skill .. "/" .. ch.max
+      .. (ch.entry.source == "guild" and (", " .. string.format(L.SRC_GUILD, tostring(ch.entry.from or "?")) .. ", " .. ns.Sync.FormatAge(ch.entry.stamp)) or "") .. "|r"
   end
   return g.name .. "  |cff999999(" .. g.prof .. ")|r", table.concat(lines, "\n")
 end
