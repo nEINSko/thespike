@@ -526,6 +526,41 @@ do
   check(on(K, S.StatusLine):find("1 Char ", 1, true), "Statuszeile 1 Char")
   S.state.lastExchange = nil
   check(on(K, S.StatusLine):find("zuletzt", 1, true) == nil, "ohne Austausch kein 'zuletzt'")
+
+  -- Dingo-DB: altes Vornamen-Set eines ANDEREN Spielers neben dem neuen Set mit Zusatz
+  local function setOf(class, level, prof, from, owner)
+    return { class = class, race = "Human", level = level, guild = "", professions = { { name = prof, skill = 10, max = 300 } },
+      rids = { [prof] = { 1, 2, 3 } }, stamp = os.time(), sum = "abcdef12", from = from, got = os.time(), _o = owner }
+  end
+  on(K, function()
+    for k in pairs(K.db.chars) do K.db.chars[k] = nil end
+    local g = K.db.guild[S.GuildName()]
+    for k in pairs(g) do g[k] = nil end
+    g["Forever-Zed"] = setOf("MAGE", 20, "Kochen", "Zed")
+    g["Forever-Zed Combat"] = setOf("MAGE", 20, "Kochen", "Zed")
+  end)
+  check(S.GuildCount() == 1, "Dingo-DB: Fremde Sets zählt nur eines: " .. S.GuildCount())
+  local n = 0 for _, e in ipairs(on(K, S.GuildEntries)) do if e.key:find("Zed", 1, true) then n = n + 1 end end
+  check(n == 1, "Dingo-DB: Anzeige zeigt Zed nur einmal: " .. n)
+  check(on(K, S.MergeOldSets) == 1 and held()["Forever-Zed"] == nil and held()["Forever-Zed Combat"] ~= nil, "Dingo-DB: Aufräumen behält nur das neue Set")
+  local mlog = false
+  for _, e in ipairs(K.ns.logRing) do if e.text:find("Altes Fremd-Set zusammengeführt: Forever-Zed -> Forever-Zed Combat", 1, true) then mlog = true end end
+  check(mlog, "Dingo-DB: Log-Zeile zum Zusammenführen")
+  -- gleicher Absender, andere Klasse/Level: ebenfalls zusammengeführt
+  on(K, function() K.db.guild[S.GuildName()]["Forever-Zed"] = setOf("PRIEST", 5, "Alchemie", "Zed") end)
+  check(on(K, S.MergeOldSets) == 1 and held()["Forever-Zed"] == nil, "gleicher Absender: altes Set zusammengeführt")
+  -- echte Zwillingsnamen (andere Klasse, anderer Absender): beide bleiben
+  on(K, function() K.db.guild[S.GuildName()]["Forever-Zed"] = setOf("PRIEST", 5, "Alchemie", "Anna") end)
+  check(on(K, S.MergeOldSets) == 0 and held()["Forever-Zed"] ~= nil and held()["Forever-Zed Combat"] ~= nil, "Zwillingsnamen bleiben beide")
+  check(S.GuildCount() == 2, "Zwillingsnamen: beide gezählt")
+  -- zwei Kandidaten: nicht anfassen
+  on(K, function() local g = K.db.guild[S.GuildName()] g["Forever-Zed Heal"] = setOf("PRIEST", 5, "Alchemie", "Anna") g["Forever-Zed Alt"] = setOf("PRIEST", 5, "Alchemie", "Anna") end)
+  check(on(K, S.MergeOldSets) == 0 and held()["Forever-Zed"] ~= nil, "mehrdeutig: nichts angefasst")
+  -- beim Speichern eines neuen Sets
+  on(K, function() local g = K.db.guild[S.GuildName()] for k in pairs(g) do g[k] = nil end g["Forever-Uma"] = setOf("ROGUE", 33, "Kochen", "Uma") end)
+  check(ingest("Forever-Uma Alt", mk("ROGUE", 33, { "Kochen" }), "Uma-Forever") == true and held()["Forever-Uma"] == nil, "Speichern räumt altes Vornamen-Set auf")
+  local dl = table.concat(on(K, S.DebugLines), "\n")
+  check(dl:find("Fremdes Set: Forever-Uma Alt | Klasse ROGUE | Level 33 | Rezepte 2 | from Uma", 1, true), "Debug-Log: Abschnitt Fremde Sets")
   setRoster(saved)
 end
 

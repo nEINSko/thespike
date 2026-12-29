@@ -480,6 +480,55 @@ local function guildTable(create)
   return db.guild[g]
 end
 
+-- Alter Vornamen-Schlüssel eines ANDEREN Spielers (z. B. "Forever-Klausi" neben "Forever-Klausi Combat"):
+-- liefert den Schlüssel des einzigen Sets, das ihn ersetzt (gleicher erster Namensteil und
+-- (Klasse gleich und (Level oder Berufe gleich)) oder gleicher Absender). Bei 0 oder mehreren Kandidaten nil.
+local function supersededBy(gt, owner, e)
+  if type(gt) ~= "table" or type(e) ~= "table" then return nil end
+  local n, r = nameParts(owner)
+  if not n or n == "" or n:find("%s") then return nil end
+  local found
+  for key, o in pairs(gt) do
+    if key ~= owner and type(o) == "table" then
+      local n2, r2 = nameParts(key)
+      local first = n2 and n2:match("^(%S+)")
+      if first == n and n2 ~= n and (r2 == r or r2 == ns.REALM_FALLBACK or r == ns.REALM_FALLBACK) then
+        local cls, cls2 = tostring(e.class or ""):upper(), tostring(o.class or ""):upper()
+        local same = cls ~= "" and cls == cls2
+          and ((tonumber(e.level) ~= nil and tonumber(e.level) == tonumber(o.level)) or sameProfs(e.professions, o.professions))
+        if not same and e.from ~= nil and e.from == o.from then same = true end
+        if same then
+          if found then return nil end
+          found = key
+        end
+      end
+    end
+  end
+  return found
+end
+
+-- Führt alte Vornamen-Sets fremder Spieler mit dem neuen Set zusammen (verwirft das alte).
+function Sync.MergeOldSets()
+  local gt = guildTable(false)
+  if not gt then return 0 end
+  local drop = {}
+  for owner, e in pairs(gt) do
+    local new = supersededBy(gt, owner, e)
+    if new then drop[#drop + 1] = { owner, new } end
+  end
+  table.sort(drop, function(a, b) return a[1] < b[1] end)
+  local n = 0
+  for _, d in ipairs(drop) do
+    -- Erneut prüfen: ein früher Treffer kann das Ziel schon entfernt haben.
+    if gt[d[1]] and supersededBy(gt, d[1], gt[d[1]]) then
+      gt[d[1]] = nil
+      n = n + 1
+      ns.Log("INFO", "Altes Fremd-Set zusammengeführt: " .. tostring(d[1]) .. " -> " .. tostring(d[2]))
+    end
+  end
+  return n
+end
+
 local function heldSet(owner)
   if st.own[owner] then
     local o = st.own[owner]
@@ -581,7 +630,7 @@ function Sync.GuildEntries()
   if type(gt) ~= "table" then return out end
   for owner, e in pairs(gt) do
     if validOwner(owner) and type(e) == "table" and type(e.professions) == "table" and type(e.rids) == "table"
-      and not isEcho(owner, e) then
+      and not isEcho(owner, e) and not supersededBy(gt, owner, e) then
       local v = viewCache[e]
       if not v or v.sum ~= e.sum or (v.retryAt and Comm.Now() >= v.retryAt) then
         v = buildView(e)
@@ -599,7 +648,7 @@ function Sync.GuildCount()
   local n = 0
   if type(gt) == "table" then
     for owner, e in pairs(gt) do
-      if not (type(e) == "table" and isEcho(owner, e)) then n = n + 1 end
+      if not (type(e) == "table" and (isEcho(owner, e) or supersededBy(gt, owner, e))) then n = n + 1 end
     end
   end
   return n
@@ -617,7 +666,7 @@ function Sync.PurgeEchoes()
       ns.Log("INFO", "Echo eines eigenen Chars (alter Schlüssel) entfernt: " .. tostring(owner))
     end
   end
-  return n
+  return n + Sync.MergeOldSets()
 end
 
 -- ---------------------------------------------------------------- Peers
@@ -853,6 +902,7 @@ function Sync.Ingest(owner, stamp, sum, payload, sender)
   }
   stats.sets = stats.sets + 1
   ns.Log("INFO", "Sync Set gespeichert: " .. tostring(owner) .. " von " .. short(sender))
+  Sync.MergeOldSets()
   st.lastExchange = now()
   st.uiAt = clock + 3
   return true
@@ -1055,6 +1105,19 @@ function Sync.DebugLines()
   lines[#lines + 1] = "Gesendet: " .. Comm.stats.sent .. " (CTL " .. Comm.stats.viaCTL .. ", direkt " .. Comm.stats.viaDirect
     .. ", verworfen " .. Comm.stats.dropped .. ", Wiederholungen " .. Comm.stats.retried .. ") | Empfangen: " .. stats.recv
     .. " | Sets gespeichert: " .. stats.sets .. " | Eigenes Echo: " .. stats.echo .. " | verworfen: " .. stats.rejected
+  local gt = guildTable(false)
+  local owners = {}
+  for owner, e in pairs(gt or {}) do if type(e) == "table" then owners[#owners + 1] = owner end end
+  table.sort(owners)
+  for _, owner in ipairs(owners) do
+    local e = gt[owner]
+    local nr = 0
+    for _, ids in pairs(type(e.rids) == "table" and e.rids or {}) do
+      if type(ids) == "table" then nr = nr + #ids end
+    end
+    lines[#lines + 1] = "Fremdes Set: " .. tostring(owner) .. " | Klasse " .. tostring(e.class or "?")
+      .. " | Level " .. tostring(e.level or "?") .. " | Rezepte " .. nr .. " | from " .. tostring(e.from or "?")
+  end
   local why = {}
   for k, v in pairs(rejects) do why[#why + 1] = k .. "=" .. v end
   table.sort(why)

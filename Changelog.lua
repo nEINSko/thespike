@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.5.6", date = "29.12.2026", items = {
+    "Behoben: Mitglieder erschienen doppelt in der Liste.",
+  } },
   { version = "0.5.5", date = "29.12.2026", items = {
     "Behoben: Eigener Char erschien doppelt, wenn jemand eine alte Version hat.",
     "Die Statuszeile zählt jetzt passend zur Tabelle.",

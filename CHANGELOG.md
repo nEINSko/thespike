@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.5.6 (29.12.2026)
+- Behoben: Mitglieder erschienen doppelt in der Liste.
+
 ## 0.5.5 (29.12.2026)
 - Behoben: Eigener Char erschien doppelt, wenn jemand eine alte Version hat.
 - Die Statuszeile zählt jetzt passend zur Tabelle.
