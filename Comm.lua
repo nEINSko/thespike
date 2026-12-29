@@ -23,6 +23,8 @@ local queues = { ALERT = {}, NORMAL = {}, BULK = {} }
 local timers = {}
 local clock = 0
 local tokens, lastRefill = BURST, 0
+-- G-/D-Nachrichten, die nach einer Chat-Sperre länger als so viele Sekunden in der Queue lagen, werden verworfen.
+Comm.STALE_AFTER = 90
 local stats = { sent = 0, viaCTL = 0, viaDirect = 0, dropped = 0, retried = 0, tooLong = 0, failed = 0, paused = 0 }
 local errors = {}
 Comm.stats, Comm.errors = stats, errors
@@ -150,7 +152,8 @@ function ns.IsSelfName(name)
 end
 
 -- Reiht eine Nachricht ein. chan = "GUILD" | "WHISPER" (target nur bei WHISPER), prio = ALERT|NORMAL|BULK.
-function Comm.Send(chan, target, text, prio)
+-- onSent/onDrop (optional): Rückrufe, wenn die Nachricht tatsächlich abgeschickt bzw. verworfen wurde.
+function Comm.Send(chan, target, text, prio, onSent, onDrop)
   if chan ~= "GUILD" and chan ~= "WHISPER" then return false, "Kanal" end
   if type(text) ~= "string" or #text == 0 or #text > MAX_LEN then
     stats.tooLong = stats.tooLong + 1
@@ -178,7 +181,7 @@ function Comm.Send(chan, target, text, prio)
   end
   if not queues[prio or ""] then prio = "NORMAL" end
   local q = queues[prio]
-  q[#q + 1] = { chan = chan, target = target, text = text, prio = prio, tries = 0, wait = 0 }
+  q[#q + 1] = { chan = chan, target = target, text = text, prio = prio, tries = 0, wait = 0, at = clock, onSent = onSent, onDrop = onDrop }
   return true
 end
 
@@ -226,15 +229,39 @@ function Comm.Locked()
   return res == true
 end
 
+-- Entfernt veraltete G-/D-Nachrichten (älter als maxAge Sekunden) aus der Queue und meldet sie über onDrop.
+local function dropStale(maxAge)
+  for _, p in ipairs(PRIOS) do
+    local q, i = queues[p], 1
+    while i <= #q do
+      local m = q[i]
+      local k = m.text:sub(1, 2)
+      if (k == "G:" or k == "D:") and clock - (m.at or clock) > maxAge then
+        table.remove(q, i)
+        stats.dropped = stats.dropped + 1
+        if m.onDrop then pcall(m.onDrop) end
+      else
+        i = i + 1
+      end
+    end
+  end
+end
+
+-- Leert alle Warteschlangen (Sync ausgeschaltet). Zähler bleiben.
+function Comm.Clear()
+  for _, p in ipairs(PRIOS) do queues[p] = {} end
+end
+
 local wasLocked = false
 function Comm.Pump()
   local locked = Comm.Locked()
   if locked ~= wasLocked then
     wasLocked = locked
     if ns.Log then ns.Log("INFO", locked and "Chat gesperrt: Senden pausiert" or "Chat frei: Senden läuft weiter") end
+    if not locked then dropStale(Comm.STALE_AFTER) end
   end
   if locked then
-    stats.paused = stats.paused + 1
+    if Comm.QueueLength() > 0 then stats.paused = stats.paused + 1 end -- Ticks mit wartender Queue, keine Nachrichten
     return
   end
   tokens = math.min(BURST, tokens + (clock - lastRefill) * REFILL)
@@ -257,6 +284,7 @@ function Comm.Pump()
       if m.tries >= MAX_TRIES then
         table.remove(q, idx)
         stats.dropped = stats.dropped + 1
+        if m.onDrop then pcall(m.onDrop) end
       else
         m.wait = clock + RETRY_WAIT
       end
@@ -264,7 +292,13 @@ function Comm.Pump()
     end
     table.remove(q, idx)
     tokens = tokens - 1
-    if res == "ok" then stats.sent = stats.sent + 1 else stats.failed = stats.failed + 1 end
+    if res == "ok" then
+      stats.sent = stats.sent + 1
+      if m.onSent then pcall(m.onSent) end
+    else
+      stats.failed = stats.failed + 1
+      if m.onDrop then pcall(m.onDrop) end
+    end
   end
 end
 

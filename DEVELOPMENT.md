@@ -1,6 +1,10 @@
 # The Spike – Entwicklernotizen
 
-Stand: v0.8.5. Die Spieler-Anleitung steht in der [README.md](README.md).
+Stand: v0.8.6. Die Spieler-Anleitung steht in der [README.md](README.md).
+
+**v0.8.6 Sync-Fixes:** (A) `onData` erneuert `pending.t` bei jedem Stück; die Frist läuft ab dem letzten Stück. (B) `PumpRequests` pausiert bei `Comm.Locked()`; die Frist einer G-Anfrage zählt erst ab tatsächlichem Versand (`onSent` von `Comm.Send`), `purge` rechnet die Zeit der Sperre nicht mit; nach dem Entsperren verwirft `Comm.Pump` G/D, die länger als `Comm.STALE_AFTER` (90 s) in der Queue lagen (`onDrop` räumt `pending`). (C) `supersededBy` ignoriert `from` (Überbringer, nicht Besitzer); ersetzte Schlüssel werden in `onSets` nicht erneut angefordert (`st.replaced`). (D) `Comm.Clear()` leert alle drei Queues; `Sync.SetEnabled(false)` ruft es auf. (E) `stats.paused` zählt nur Ticks mit wartender Queue. (H) Whisper bei leerem Roster (`roster.count == 0`) wird bis zu 30 s zurückgestellt (`st.deferred`, max. 20) und nach dem Roster-Update erneut geprüft; bei geladenem Roster ohne den Namen weiterhin verworfen. Datenformat und Protokoll unverändert. Tests: Abschnitt „v0.8.6“ in `tests/mock_sync.lua`.
+
+**Bekannte Grenze (Vermutung):** Was schon in der ChatThrottleLib-Queue liegt, kann während einer Chat-Sperre noch rausgehen. Die CTL-Queue gehört ggf. zu einem anderen Addon; `Comm.Pump` hält nur die eigene Queue an.
 
 **v0.8.5 Chat-Sperre:** `Comm.Locked()` fragt `C_ChatInfo.InChatMessagingLockdown` per pcall ab (nur `== true` zählt; Secret-Rückgabe = gesperrt; API fehlt oder wirft = nicht gesperrt). `Comm.Pump` kehrt bei Sperre sofort zurück: Queue bleibt, keine Tokens, keine Retries, keine Chatzeile; Zähler `Comm.stats.paused` (in `/spike debug`), eine Logzeile je Wechsel. `MAX_QUEUE`, Sync-Timeouts und Datenformat unverändert. Tests: `tests/mock_sync.lua`, Abschnitt „v0.8.5“.
 

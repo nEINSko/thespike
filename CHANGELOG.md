@@ -1,5 +1,10 @@
 # Patchnotes
 
+## 0.8.6 (29.12.2026)
+- Behoben: Lange Abgleiche zwischen Mitgliedern brachen nach 90 Sekunden ab.
+- Behoben: Zwei Chars mit ähnlichem Namen wurden manchmal vertauscht.
+- Das Addon sendet nach dem Ausschalten nichts mehr.
+
 ## 0.8.5 (29.12.2026)
 - Das Addon sendet nichts, solange der Chat gesperrt ist (z. B. in Instanzen).
 

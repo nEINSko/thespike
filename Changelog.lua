@@ -4,6 +4,11 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.8.6", date = "29.12.2026", items = {
+    "Behoben: Lange Abgleiche zwischen Mitgliedern brachen nach 90 Sekunden ab.",
+    "Behoben: Zwei Chars mit ähnlichem Namen wurden manchmal vertauscht.",
+    "Das Addon sendet nach dem Ausschalten nichts mehr.",
+  } },
   { version = "0.8.5", date = "29.12.2026", items = {
     "Das Addon sendet nichts, solange der Chat gesperrt ist (z. B. in Instanzen).",
   } },

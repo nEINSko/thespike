@@ -40,6 +40,7 @@ local BCAP, BRATE = 40, 3     -- Rate-Limit je Absender: Burst 40, danach 3 Nach
 local st = {
   peers = {}, buckets = {}, partial = {}, pending = {}, want = {}, wantBy = {},
   lastReply = {}, served = {}, accepted = {}, own = {}, changed = {},
+  replaced = {}, deferred = {},
 }
 Sync.state = st
 local stats = { recv = 0, accepted = 0, echo = 0, rejected = 0, sets = 0, stale = 0, badsum = 0, requests = 0, served = 0, chunks = 0 }
@@ -205,6 +206,11 @@ function Sync.UpdateRoster(request)
     end
   end
   roster.names, roster.firsts, roster.count, roster.at = names, firsts, count, clock
+  if count > 0 and st.deferred and #st.deferred > 0 then
+    local list = st.deferred
+    st.deferred = {}
+    for _, m in ipairs(list) do Sync.OnMessage(m.prefix, m.text, m.channel, m.sender) end
+  end
 end
 
 local rosterReliable
@@ -475,7 +481,8 @@ end
 
 -- Alter Vornamen-Schlüssel eines ANDEREN Spielers (z. B. "Forever-Klausi" neben "Forever-Klausi Combat"):
 -- liefert den Schlüssel des einzigen Sets, das ihn ersetzt (gleicher erster Namensteil und
--- (Klasse gleich und (Level oder Berufe gleich)) oder gleicher Absender). Bei 0 oder mehreren Kandidaten nil.
+-- (Klasse gleich und (Level oder Berufe gleich))). Der Überbringer (from) zählt nicht: er ist nicht der Besitzer.
+-- Bei 0 oder mehreren Kandidaten nil.
 local function supersededBy(gt, owner, e)
   if type(gt) ~= "table" or type(e) ~= "table" then return nil end
   local n, r = nameParts(owner)
@@ -489,7 +496,6 @@ local function supersededBy(gt, owner, e)
         local cls, cls2 = tostring(e.class or ""):upper(), tostring(o.class or ""):upper()
         local same = cls ~= "" and cls == cls2
           and ((tonumber(e.level) ~= nil and tonumber(e.level) == tonumber(o.level)) or sameProfs(e.professions, o.professions))
-        if not same and e.from ~= nil and e.from == o.from then same = true end
         if same then
           if found then return nil end
           found = key
@@ -514,6 +520,7 @@ function Sync.MergeOldSets()
   for _, d in ipairs(drop) do
     -- Erneut prüfen: ein früher Treffer kann das Ziel schon entfernt haben.
     if gt[d[1]] and supersededBy(gt, d[1], gt[d[1]]) then
+      st.replaced[d[1]] = tonumber(gt[d[1]].stamp) or 0
       gt[d[1]] = nil
       n = n + 1
       ns.Log("INFO", "Altes Fremd-Set zusammengeführt: " .. tostring(d[1]) .. " -> " .. tostring(d[2]))
@@ -848,7 +855,7 @@ local function onSets(sender, channel, text)
     stamp = owner and toInt(stamp, 1000000000, 99999999999)
     if not (owner and stamp and #sum == 8 and validOwner(owner)) or stamp > t + DAY then
       reject("S-Eintrag ungültig")
-    elseif not isOwn(owner) and not isEcho(owner) then
+    elseif not isOwn(owner) and not isEcho(owner) and not (st.replaced[owner] and stamp <= st.replaced[owner]) then
       consider(owner, stamp, sum, sender)
     end
   end
@@ -912,6 +919,7 @@ local function onData(sender, channel, text)
   local s = short(sender)
   local pend = st.pending[owner]
   if not pend or pend.from ~= s then return reject("D unaufgefordert") end
+  pend.t = Comm.Now() -- laufender Transfer: Frist ab dem letzten Stück
   local key = s .. "\1" .. owner
   local part = st.partial[key]
   if not part or part.stamp ~= stamp or part.sum ~= sum or part.n ~= n then
@@ -947,7 +955,16 @@ function Sync.OnMessage(prefix, text, channel, sender)
   if channel ~= "GUILD" and channel ~= "WHISPER" then return reject("Kanal") end
   if isSelf(sender) then stats.echo = stats.echo + 1 return end
   if not Sync.GuildName() then return reject("keine Gilde") end
-  if channel == "WHISPER" and not isMember(sender) then return reject("Whisper von Nichtmitglied") end
+  if channel == "WHISPER" and not isMember(sender) then
+    -- Roster noch leer = unbekannt, nicht "Nichtmitglied": kurz zurückstellen, nach dem Roster-Update erneut prüfen.
+    if roster.count == 0 and #st.deferred < 20 then
+      st.deferred[#st.deferred + 1] = { prefix = prefix, text = text, channel = channel, sender = sender, at = Comm.Now() }
+      stats.recv = stats.recv - 1 -- beim erneuten Prüfen wird er wieder gezählt
+      Sync.UpdateRoster(true)
+      return
+    end
+    return reject("Whisper von Nichtmitglied")
+  end
   if not allow(sender) then ns.Log("WARN", "Sync Rate-Limit: " .. short(sender)) return reject("Rate-Limit") end
   if text:sub(2, 2) ~= ":" then return reject("Format") end
   local h = HANDLERS[text:sub(1, 1)]
@@ -963,14 +980,19 @@ end
 
 -- ---------------------------------------------------------------- Anfragen-Pumpe, Aufräumen
 function Sync.PumpRequests()
+  if Comm.Locked() then st.lockSeen = Comm.Now() return end -- Chat gesperrt: keine neuen Anfragen
   local active = 0
   for _ in pairs(st.pending) do active = active + 1 end
   while active < LIM.maxActive and #st.want > 0 do
     local w = table.remove(st.want, 1)
     st.wantBy[w.owner] = nil
     if needed(w.owner, w.stamp, w.sum) and not st.pending[w.owner] then
-      if Comm.Send("WHISPER", w.target, "G:" .. w.owner, "NORMAL") then
-        st.pending[w.owner] = { from = short(w.target), stamp = w.stamp, t = Comm.Now() }
+      -- Die Frist zählt erst ab dem tatsächlichen Versand (onSent); bis dahin gilt die Anfrage als unversendet.
+      local pend = { from = short(w.target), stamp = w.stamp, t = Comm.Now(), unsent = true }
+      local function sent() if st.pending[w.owner] == pend then pend.unsent, pend.t = nil, Comm.Now() end end
+      local function dropped() if st.pending[w.owner] == pend then st.pending[w.owner] = nil end end
+      if Comm.Send("WHISPER", w.target, "G:" .. w.owner, "NORMAL", sent, dropped) then
+        st.pending[w.owner] = pend
         stats.requests = stats.requests + 1
         active = active + 1
       end
@@ -980,11 +1002,19 @@ end
 
 local function purge()
   local clock = Comm.Now()
+  if Comm.Locked() then st.lockSeen = clock end
+  local floor = st.lockSeen or -1e9 -- Zeit einer Chat-Sperre zählt nicht zur Frist
   for owner, p in pairs(st.pending) do
-    if clock - p.t > TIMEOUT then st.pending[owner] = nil end
+    if not p.unsent and clock - math.max(p.t, floor) > TIMEOUT then st.pending[owner] = nil end
   end
   for key, p in pairs(st.partial) do
-    if clock - (p.t or 0) > TIMEOUT then st.partial[key] = nil end
+    if clock - math.max(p.t or 0, floor) > TIMEOUT then st.partial[key] = nil end
+  end
+  for i = #st.deferred, 1, -1 do
+    if clock - st.deferred[i].at > 30 then
+      table.remove(st.deferred, i)
+      reject("Whisper von Nichtmitglied")
+    end
   end
   for s, b in pairs(st.buckets) do
     if clock - b.at > 600 then st.buckets[s] = nil end
@@ -1053,7 +1083,8 @@ function Sync.SetEnabled(on)
   if on then
     Sync.Start()
   else
-    st.want, st.wantBy, st.pending, st.partial = {}, {}, {}, {}
+    st.want, st.wantBy, st.pending, st.partial, st.deferred = {}, {}, {}, {}, {}
+    Comm.Clear() -- nichts mehr senden: auch die wartende Queue leeren
   end
   ns.Log("INFO", "Sync " .. (on and "eingeschaltet" or "ausgeschaltet"))
   ns.Print(on and L.SYNC_ENABLED or L.SYNC_DISABLED)

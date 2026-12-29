@@ -438,12 +438,185 @@ do
   ticks(D, 3)
   check(#D.direct >= 5 and on(D, D.ns.Comm.QueueLength) == 0 and #D.ns.Comm.errors == 0, "0.8.5(d): API wirft Fehler -> sendet, kein Fehler")
 
+  local oldSecret = _G.issecretvalue
   _G.issecretvalue = function(v) return v == SECRET end
   local E = lockClient("LockE", function() return SECRET end)
   local qe = on(E, E.ns.Comm.QueueLength)
   ticks(E, 10)
-  _G.issecretvalue = nil
+  _G.issecretvalue = oldSecret
   check(#E.direct == 0 and on(E, E.ns.Comm.QueueLength) == qe and #E.ns.Comm.errors == 0, "0.8.5(e): Secret -> gesperrt, kein Fehler")
+  check(oldSecret ~= nil and _G.issecretvalue == oldSecret, "0.8.6(F4): issecretvalue-Mock nach dem Test wiederhergestellt")
+end
+
+-- ---------------------------------------------------------------- v0.8.6: Fristen, Sperre, Ausschalten, Roster
+do
+  local function mkc(nm, noCtl)
+    local c = newClient(nm, { noCtl = noCtl, isolated = true })
+    fireEv(c, "PLAYER_ENTERING_WORLD")
+    c.lock = false
+    c.api.InChatMessagingLockdown = function() return c.lock end
+    return c
+  end
+  local function tk(c, n, dt) for _ = 1, n do on(c, c.ns.Comm.Tick, dt or 0.1) end end
+  local function out(c) return c.noctl and #c.direct or (c.sent or 0) end
+  local function gSent(c) local n = 0 for _, m in ipairs(net) do if m.from == c and m.text:sub(1, 2) == "G:" then n = n + 1 end end return n end
+  local pl6 = S.Serialize(mkset(120))
+  local sum6 = S.Checksum(pl6)
+  local stamp6 = os.time()
+
+  -- A: Transfer über 90 s, jedes Stück innerhalb der Frist
+  do
+    local c = mkc("TransA", true)
+    local cs6 = chunks("Forever-Dora", stamp6, sum6, pl6, 60)
+    on(c, function() c.ns.Sync.state.pending["Forever-Dora"] = { from = "Anna", stamp = stamp6, t = c.ns.Comm.Now() } end)
+    for i = 1, #cs6 do
+      inject(c, "WHISPER", "Anna-Forever", cs6[i])
+      if i < #cs6 then tk(c, 1, 40) end
+    end
+    local g = c.db.guild and c.db.guild.VALORANT or {}
+    check(#cs6 >= 3 and g["Forever-Dora"] ~= nil, "0.8.6(A): Transfer über 90 s kommt an (Stücke " .. #cs6 .. ")")
+    check(not c.ns.Sync.rejects["D unaufgefordert"], "0.8.6(A): kein 'D unaufgefordert' bei langem Transfer")
+    -- ohne weitere Stücke verfällt die Anfrage weiterhin nach 90 s
+    on(c, function() c.ns.Sync.state.pending["Forever-Emma"] = { from = "Anna", stamp = stamp6, t = c.ns.Comm.Now() } end)
+    tk(c, 1, 95)
+    check(c.ns.Sync.state.pending["Forever-Emma"] == nil, "0.8.6(A): ohne Stücke verfällt die Anfrage nach 90 s")
+  end
+
+  -- B: lange Sperre, Anfrage erst nach dem Entsperren; Set kommt an
+  for _, noCtl in ipairs({ true, false }) do
+    local tag = noCtl and "ohne CTL" or "mit CTL"
+    local c = mkc(noCtl and "TransB1" or "TransB2", noCtl)
+    c.noctl = noCtl
+    tk(c, 1, 12) -- Hello-Timer, Roster
+    net = {}
+    local base = out(c)
+    c.lock = true
+    inject(c, "GUILD", "Anna-Forever", "S:Forever-Dora:" .. stamp6 .. ":" .. sum6)
+    tk(c, 4, 60) -- 240 s gesperrt
+    check(out(c) == base and gSent(c) == 0 and count(c.ns.Sync.state.pending) == 0, "0.8.6(B " .. tag .. "): bei Sperre keine Anfrage, nichts gesendet")
+    check(#c.ns.Sync.state.want == 1, "0.8.6(B " .. tag .. "): Wunsch bleibt vorgemerkt")
+    c.lock = false
+    tk(c, 12, 0.5)
+    local pend = c.ns.Sync.state.pending["Forever-Dora"]
+    check(pend ~= nil and (noCtl or gSent(c) == 1), "0.8.6(B " .. tag .. "): nach dem Entsperren geht G raus")
+    for i, m in ipairs(chunks("Forever-Dora", stamp6, sum6, pl6, 60)) do inject(c, "WHISPER", "Anna-Forever", m) end
+    check(c.db.guild and c.db.guild.VALORANT and c.db.guild.VALORANT["Forever-Dora"] ~= nil, "0.8.6(B " .. tag .. "): Set kommt nach langer Sperre an")
+    check(not c.ns.Sync.rejects["D unaufgefordert"], "0.8.6(B " .. tag .. "): kein 'D unaufgefordert'")
+  end
+
+  -- B: Frist zählt erst ab Versand; während der Sperre angehaltene Frist; veraltete G verworfen
+  do
+    local c = mkc("TransB3", true)
+    tk(c, 1, 12)
+    local D0 = #c.direct
+    c.lock = true
+    on(c, function() c.ns.Comm.Send("WHISPER", "Anna-Forever", "G:Forever-Alt", "NORMAL") end)
+    tk(c, 3, 60)
+    c.lock = false
+    local dr0 = c.ns.Comm.stats.dropped
+    tk(c, 3)
+    local gs = 0 for i = D0 + 1, #c.direct do if c.direct[i].text:sub(1, 2) == "G:" then gs = gs + 1 end end
+    check(gs == 0 and c.ns.Comm.stats.dropped == dr0 + 1, "0.8.6(B): veraltetes G (>90 s in der Queue) wird verworfen statt gesendet")
+    c.lock = true
+    tk(c, 2, 5)
+    on(c, function() c.ns.Comm.Send("WHISPER", "Anna-Forever", "G:Forever-Neu", "NORMAL") end)
+    tk(c, 2, 5)
+    c.lock = false
+    local d1 = #c.direct
+    tk(c, 3)
+    local fresh = 0 for i = d1 + 1, #c.direct do if c.direct[i].text == "G:Forever-Neu" then fresh = fresh + 1 end end
+    check(fresh == 1, "0.8.6(B): frisches G nach kurzer Sperre wird gesendet")
+    -- laufender Transfer: Sperre zählt nicht zur Frist
+    local cs6 = chunks("Forever-Dora", stamp6, sum6, pl6, 60)
+    on(c, function() c.ns.Sync.state.pending["Forever-Dora"] = { from = "Anna", stamp = stamp6, t = c.ns.Comm.Now() } end)
+    inject(c, "WHISPER", "Anna-Forever", cs6[1])
+    c.lock = true
+    tk(c, 3, 60)
+    c.lock = false
+    tk(c, 1, 1)
+    check(c.ns.Sync.state.pending["Forever-Dora"] ~= nil, "0.8.6(B): Sperre zählt nicht zur Frist eines laufenden Transfers")
+  end
+
+  -- F1/F3: viele wartende Nachrichten nach langer Sperre: höchstens 10 sofort, dann 1/s
+  for _, noCtl in ipairs({ true, false }) do
+    local tag = noCtl and "ohne CTL" or "mit CTL"
+    local c = mkc(noCtl and "TransF1" or "TransF3", noCtl)
+    c.noctl = noCtl
+    tk(c, 1, 12)
+    c.lock = true
+    on(c, function() for i = 1, 40 do c.ns.Comm.Send("GUILD", nil, "H:1:w" .. i, "BULK") end end)
+    tk(c, 4, 60)
+    local b = out(c)
+    c.lock = false
+    tk(c, 1, 0.1)
+    local n1 = out(c) - b
+    check(n1 >= 1 and n1 <= 10, "0.8.6(F " .. tag .. "): nach Sperre höchstens 10 sofort, ist " .. n1)
+    tk(c, 50, 0.1) -- 5 s
+    local n2 = out(c) - b
+    check(n2 <= 10 + 6 and n2 >= 10 + 3, "0.8.6(F " .. tag .. "): danach 1/s (nach 5 s: " .. n2 .. ")")
+    check(c.ns.Comm.stats.retried == 0, "0.8.6(F " .. tag .. "): keine Wiederholungen")
+  end
+
+  -- D: Ausschalten leert die Queue, nichts wird mehr gesendet
+  for _, noCtl in ipairs({ true, false }) do
+    local tag = noCtl and "ohne CTL" or "mit CTL"
+    local c = mkc(noCtl and "TransD1" or "TransD2", noCtl)
+    c.noctl = noCtl
+    tk(c, 1, 12)
+    c.lock = true
+    on(c, function() for i = 1, 30 do c.ns.Comm.Send("GUILD", nil, "H:1:q" .. i, "NORMAL") end end)
+    check(on(c, c.ns.Comm.QueueLength) >= 30, "0.8.6(D " .. tag .. "): Queue gefüllt")
+    on(c, c.ns.Sync.SetEnabled, false)
+    check(on(c, c.ns.Comm.QueueLength) == 0, "0.8.6(D " .. tag .. "): nach dem Ausschalten Queue 0")
+    c.lock = false
+    local b = out(c)
+    tk(c, 80, 0.1)
+    check(out(c) == b, "0.8.6(D " .. tag .. "): nach dem Ausschalten wird nichts gesendet (" .. (out(c) - b) .. ")")
+    on(c, c.ns.Sync.SetEnabled, true)
+  end
+
+  -- E: paused zählt nur Ticks mit wartender Queue
+  do
+    local c = mkc("TransE", true)
+    c.lock = true
+    tk(c, 20)
+    local p0 = c.ns.Comm.stats.paused
+    on(c, function() c.ns.Comm.Clear() end)
+    tk(c, 30)
+    check(c.ns.Comm.stats.paused == p0, "0.8.6(E): leere Queue bei Sperre zählt nicht als pausiert")
+    on(c, function() c.ns.Comm.Send("GUILD", nil, "H:1:e", "NORMAL") end)
+    tk(c, 10)
+    check(c.ns.Comm.stats.paused - p0 >= 10, "0.8.6(E): wartende Queue zählt")
+    check(table.concat(on(c, c.ns.Sync.DebugLines), "\n"):find("pausiert %d+"), "0.8.6(E): Debug zeigt 'pausiert N'")
+  end
+
+  -- H: Roster leer = unbekannt: Whisper zurückstellen, nach Roster-Update annehmen
+  do
+    local saved = {}
+    for i, v in ipairs(ROSTER) do saved[i] = v end
+    for i = #ROSTER, 1, -1 do ROSTER[i] = nil end
+    local c = mkc("TransH", true)
+    check(c.ns.Sync.roster.count == 0, "0.8.6(H): Roster beim Start leer")
+    inject(c, "WHISPER", "Muqq-Forever", "H:1:0.4.0")
+    check(not c.ns.Sync.rejects["Whisper von Nichtmitglied"] and c.ns.Sync.state.peers.Muqq == nil, "0.8.6(H): Whisper bei leerem Roster nicht verworfen, zurückgestellt")
+    for i, v in ipairs(saved) do ROSTER[i] = v end
+    ROSTER[#ROSTER + 1] = "Muqq"
+    tk(c, 1, 11)
+    on(c, c.ns.Sync.UpdateRoster, false)
+    check(c.ns.Sync.state.peers.Muqq ~= nil and not c.ns.Sync.rejects["Whisper von Nichtmitglied"], "0.8.6(H): nach Roster-Update angenommen")
+    check(#c.ns.Sync.state.deferred == 0, "0.8.6(H): Rückstellung geleert")
+    -- Roster geladen, Name fehlt: weiterhin verworfen
+    inject(c, "WHISPER", "Fremder-Forever", "H:1:0.4.0")
+    check(c.ns.Sync.rejects["Whisper von Nichtmitglied"] == 1, "0.8.6(H): bei geladenem Roster wird ein Nichtmitglied verworfen")
+    -- Roster bleibt leer: nach 30 s verworfen
+    for i = #ROSTER, 1, -1 do ROSTER[i] = nil end
+    local c2 = mkc("TransH2", true)
+    inject(c2, "WHISPER", "Muqq-Forever", "H:1:0.4.0")
+    tk(c2, 1, 40)
+    check(c2.ns.Sync.rejects["Whisper von Nichtmitglied"] == 1 and #c2.ns.Sync.state.deferred == 0, "0.8.6(H): bleibt das Roster leer, wird nach 30 s verworfen")
+    for i = #ROSTER, 1, -1 do ROSTER[i] = nil end
+    for i, v in ipairs(saved) do ROSTER[i] = v end
+  end
 end
 
 -- ---------------------------------------------------------------- v0.5.3: voller Charname, Online-Status
@@ -592,7 +765,15 @@ do
   check(mlog, "Dingo-DB: Log-Zeile zum Zusammenführen")
   -- gleicher Absender, andere Klasse/Level: ebenfalls zusammengeführt
   on(K, function() K.db.guild[S.GuildName()]["Forever-Zed"] = setOf("PRIEST", 5, "Alchemie", "Zed") end)
-  check(on(K, S.MergeOldSets) == 1 and held()["Forever-Zed"] == nil, "gleicher Absender: altes Set zusammengeführt")
+  check(on(K, S.MergeOldSets) == 0 and held()["Forever-Zed"] ~= nil and held()["Forever-Zed Combat"] ~= nil, "0.8.6(C): gleicher Überbringer, andere Klasse/Level/Berufe: beide bleiben")
+  -- gleicher Überbringer, gleiche Klasse und Level: weiterhin zusammengeführt
+  on(K, function() K.db.guild[S.GuildName()]["Forever-Zed"] = setOf("MAGE", 20, "Alchemie", "Zed") end)
+  check(on(K, S.MergeOldSets) == 1 and held()["Forever-Zed"] == nil, "gleiche Klasse und Level: altes Set zusammengeführt")
+  -- das ersetzte Set wird bei erneuter Ankündigung nicht noch einmal angefordert
+  S.state.want, S.state.wantBy = {}, {}
+  inject(K, "GUILD", "Zed-Forever", "S:Forever-Zed:" .. (os.time() - 5) .. ":deadbeef")
+  check(S.state.wantBy["Forever-Zed"] == nil, "0.8.6(C): ersetzter Schlüssel wird in S nicht erneut angefordert")
+  on(K, function() K.db.guild[S.GuildName()]["Forever-Zed"] = setOf("PRIEST", 5, "Alchemie", "Anna") end)
   -- echte Zwillingsnamen (andere Klasse, anderer Absender): beide bleiben
   on(K, function() K.db.guild[S.GuildName()]["Forever-Zed"] = setOf("PRIEST", 5, "Alchemie", "Anna") end)
   check(on(K, S.MergeOldSets) == 0 and held()["Forever-Zed"] ~= nil and held()["Forever-Zed Combat"] ~= nil, "Zwillingsnamen bleiben beide")
