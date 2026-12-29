@@ -6,8 +6,9 @@
 local _, ns = ...
 ns = ns or {}
 
-local PER_KIND, MAX_TOTAL, MAX_LINES, MAX_PROFS, LINE_MAX = 3, 12, 20, 12, 400
+local PER_KIND, MAX_TOTAL, MAX_LINES, MAX_PROFS, LINE_MAX = 3, 12, 20, 12, 800
 local done = {} -- Beruf -> true (einmal je Sitzung)
+local MEASURE_VERSION = 2
 
 local P = {
   sch   = "C_TradeSkillUI.GetRecipeSchematic",
@@ -51,27 +52,36 @@ local function Txt(v, n)
   return Clip(s, n)
 end
 
-local function Err(e) return Txt(e, 80) end
+local ERR_FULL = 200
+-- Lua-Dateiposition vor der Meldung ("Datei:12: ") entfernen
+local function NoPos(e)
+  if type(e) == "string" and not IsSecret(e) then return (e:gsub("^[^\n]-:%d+: ", "", 1)) end
+  return e
+end
+local function Err(e) return Txt(NoPos(e), 80) end
 
 local function Num(v) if type(v) == "number" and not IsSecret(v) then return v end end
 local function Str(v) if type(v) == "string" and v ~= "" and not IsSecret(v) then return v end end
 
 -- Feldnamen einer Tabelle (nur Namen und Anzahl, nie Inhalte)
-local function Desc(v)
+local function Desc(v, maxNames)
+  maxNames = maxNames or 8
   if IsSecret(v) then return "geheim" end
   local t = type(v)
   if t == "number" then return "number(" .. Txt(v, 20) .. ")" end
   if t == "string" then return v == "" and "string(leer)" or "string" end
   if t ~= "table" then return t end
   local ok, nf, names, arr = pcall(function()
-    local list, n = {}, 0
+    local all, n = {}, 0
     for k in pairs(v) do
       if type(k) == "string" and #k <= 30 then
         n = n + 1
-        if #list < 8 then list[#list + 1] = k end
+        all[#all + 1] = k
       end
     end
-    table.sort(list)
+    table.sort(all)
+    local list = {}
+    for i = 1, math.min(#all, maxNames) do list[i] = all[i] end
     return n, list, #v
   end)
   if not ok then return "table(Fehler: " .. Err(nf) .. ")" end
@@ -120,6 +130,75 @@ local function EntText(e)
   return string.format("id=%s x%s %s", tostring(e.id or "?"), tostring(e.qty or "?"), nm and Clip(Txt(nm, 40), 40) or "(Name nicht ohne Laden)")
 end
 
+-- v0.8.1: GetRecipeSchematic(recipeID, isRecraft [, recipeLevel]) braucht Argument 2.
+-- Rückgabe: ok, Wert|Fehler, Variantenname, Fehler des ersten Versuchs (nur wenn später ein Versuch klappte)
+local function CallSchematic(id)
+  local variants = {
+    { "(id,false)", function(fn) return pcall(fn, id, false) end },
+    { "(id,false,nil)", function(fn) return pcall(fn, id, false, nil) end },
+    { "(id,false,1)", function(fn) return pcall(fn, id, false, 1) end },
+  }
+  local fn = ns.Resolve(P.sch)
+  if type(fn) ~= "function" then return false, "API fehlt: " .. P.sch end
+  local firstErr
+  for _, var in ipairs(variants) do
+    local ok, v = var[2](fn)
+    if ok then return true, v, var[1], firstErr end
+    firstErr = firstErr or v
+  end
+  return false, firstErr
+end
+
+-- Beschreibung eines Zutaten-Slots (nur Zahlen/IDs, Name nur ohne Laden)
+local function SlotDesc(e, i)
+  if type(e) ~= "table" or IsSecret(e) then return "Slot" .. i .. ": " .. Desc(e) end
+  local qty = Num(e.quantityRequired)
+  local rs = e.reagents
+  local nr, rid = "?", nil
+  if type(rs) == "table" and not IsSecret(rs) then
+    nr = #rs
+    local r = rs[1]
+    if type(r) == "table" and not IsSecret(r) then rid = Num(r.itemID) end
+  end
+  rid = rid or Num(e.itemID)
+  local nm = rid and ItemName(rid)
+  return string.format("Slot%d: qty=%s, reagents=%s, itemID=%s, Name=%s", i, tostring(qty or "?"), tostring(nr), tostring(rid or "?"),
+    nm and Clip(Txt(nm, 30), 30) or "nicht geladen")
+end
+
+-- Namen/Typen der ersten zwei Ebenen (nie Inhalte)
+local function Names2(v)
+  if type(v) ~= "table" or IsSecret(v) then return Desc(v) end
+  local top = {}
+  for k, x in pairs(v) do
+    if type(k) == "string" and #k <= 30 then top[#top + 1] = { k, x } end
+  end
+  table.sort(top, function(a, b) return a[1] < b[1] end)
+  local out = {}
+  for i = 1, math.min(#top, 16) do
+    local k, x = top[i][1], top[i][2]
+    local s = k .. ":" .. (IsSecret(x) and "geheim" or type(x))
+    if type(x) == "table" and not IsSecret(x) then
+      local sub = {}
+      for k2, y in pairs(x) do
+        if type(k2) == "string" and #k2 <= 30 then sub[#sub + 1] = k2 .. ":" .. (IsSecret(y) and "geheim" or type(y)) end
+      end
+      table.sort(sub)
+      local first = x[1]
+      if type(first) == "table" and not IsSecret(first) then
+        for k2, y in pairs(first) do
+          if type(k2) == "string" and #k2 <= 30 then sub[#sub + 1] = "1." .. k2 .. ":" .. (IsSecret(y) and "geheim" or type(y)) end
+        end
+      end
+      local cut = {}
+      for j = 1, math.min(#sub, 8) do cut[j] = sub[j] end
+      s = s .. "{" .. table.concat(cut, ",") .. (#sub > #cut and ",..." or "") .. "}"
+    end
+    out[#out + 1] = s
+  end
+  return Clip(table.concat(out, " "), 300)
+end
+
 -- ---------------------------------------------------------------- Messung eines Rezepts
 -- st = Zähler des Berufs. Rückgabe: Zeile.
 local function ProbeRecipe(id, name, learned, info, st)
@@ -150,26 +229,55 @@ local function ProbeRecipe(id, name, learned, info, st)
 
   -- 1) Schematic
   if Have(P.sch) then
-    local ok, v = ns.Call(P.sch, id)
+    local ok, v, variant, firstErr = CallSchematic(id)
     if not ok then
-      add("Schematic: Fehler " .. Err(v))
+      st.callErr = st.callErr + 1
+      st.errShort = st.errShort or Clip(Txt(NoPos(v), 120), 60)
+      if not st.errLogged then
+        st.errLogged = true -- volle Meldung nur beim ersten Fehler je Beruf
+        add("Schematic: Fehler " .. Txt(NoPos(v), ERR_FULL))
+      else
+        add("Schematic: Fehler " .. Err(v))
+      end
     else
-      local d = Desc(v)
+      st.callOk = st.callOk + 1
+      st.variant = st.variant or variant
+      local pre = "Aufruf " .. variant .. (firstErr and (" (erster Versuch scheiterte: " .. Clip(Txt(firstErr, 60), 60) .. ")") or "") .. " ok; "
+      local d = Desc(v, 12)
+      local expected = false
       if type(v) == "table" and not IsSecret(v) then
-        local okl, list = pcall(function() return v.reagentSlotSchematics or v.reagents or v.ingredients end)
+        local okl, list = pcall(function() return v.reagentSlotSchematics end)
         if okl and type(list) == "table" and not IsSecret(list) then
+          expected = true
           local cnt = #list
-          d = d .. ", Zutaten " .. cnt
+          d = d .. ", reagentSlotSchematics " .. cnt
           if cnt > 0 then
             total, src = cnt, P.sch
+            local sl = {}
             for i = 1, math.min(PER_KIND, cnt) do
               local oke, ent = pcall(SlotEntry, list[i])
+              if oke and ent then ents[#ents + 1] = ent end
+              local oks, txt = pcall(SlotDesc, list[i], i)
+              sl[#sl + 1] = oks and txt or ("Slot" .. i .. ": Fehler " .. Err(txt))
+            end
+            d = d .. " [" .. table.concat(sl, "; ") .. "]"
+          end
+        end
+        if not expected then
+          -- erwartete Felder fehlen: Namen/Typen der ersten zwei Ebenen
+          local okn, nm = pcall(Names2, v)
+          d = d .. " | Feld reagentSlotSchematics fehlt; Ebenen: " .. (okn and nm or ("Fehler " .. Err(nm)))
+          local okl2, alt = pcall(function() return v.reagents or v.ingredients end)
+          if okl2 and type(alt) == "table" and not IsSecret(alt) and #alt > 0 then
+            total, src = #alt, P.sch
+            for i = 1, math.min(PER_KIND, #alt) do
+              local oke, ent = pcall(SlotEntry, alt[i])
               if oke and ent then ents[#ents + 1] = ent end
             end
           end
         end
       end
-      add("Schematic: " .. d)
+      add("Schematic: " .. pre .. d)
     end
   end
 
@@ -278,7 +386,13 @@ local function ProbeRecipe(id, name, learned, info, st)
   if Have(P.ilink) then
     local ok, l = ns.Call(P.ilink, id)
     if not ok then add("RecipeItemLink: Fehler " .. Err(l))
-    elseif Str(l) then add("RecipeItemLink: ja " .. Txt(l, 60)) hasResult = true
+    elseif Str(l) then
+      add("RecipeItemLink: ja " .. Txt(l, 60)) hasResult = true
+      if learned and not st.resItem then
+        local iid = ItemIdFromLink(l)
+        st.resItem = "Rezept " .. tostring(id) .. " -> Ergebnis-itemID " .. tostring(iid or "nicht lesbar")
+          .. "; Name ohne Laden: " .. ((iid and ItemName(iid)) and "ja" or "nein")
+      end
     else add("RecipeItemLink: nein") end
   end
   if Have(P.res) then
@@ -303,8 +417,17 @@ local function Keep(list, id, nm)
   list[PER_KIND + 1] = nil
 end
 
-local function MeasureTable(db)
+local function Migrate(db)
   db.measure = type(db.measure) == "table" and db.measure or {}
+  -- v0.8.1: Messversion 2. Alte Zusammenfassung aus 0.7.1 ("nein" durch fehlerhaften Aufruf) verwerfen.
+  if db.measure.version ~= MEASURE_VERSION then
+    db.measure.reagents = nil
+    db.measure.version = MEASURE_VERSION
+  end
+end
+
+local function MeasureTable(db)
+  Migrate(db)
   local m = db.measure.reagents
   if type(m) ~= "table" then m = {} db.measure.reagents = m end
   if type(m.profs) ~= "table" then m.profs = {} end
@@ -336,7 +459,7 @@ function ns.ReagentProbe(prof, all, n)
   if #pl + #pu == 0 then return end
   done[prof] = true
 
-  local st = { tried = 0, withReag = 0, idCount = 0, resTried = 0, resYes = 0 }
+  local st = { tried = 0, withReag = 0, idCount = 0, resTried = 0, resYes = 0, callOk = 0, callErr = 0 }
   local lines, count = {}, 0
   for _, kind in ipairs({ "l", "u" }) do
     for _, r in ipairs(kind == "l" and pl or pu) do
@@ -395,14 +518,19 @@ end
 
 function ns.ReagentSummary()
   local db = ns.DB and ns.DB()
+  if type(db) == "table" then Migrate(db) end
   local m = db and type(db.measure) == "table" and type(db.measure.reagents) == "table" and db.measure.reagents or nil
   local tried, with, ids, src, ex = 0, 0, 0, nil, nil
+  local cOk, cErr, errShort = 0, 0, nil
   for _, p in ipairs(m and type(m.profs) == "table" and SortedProfs(m) or {}) do
     local st = m.profs[p]
     if type(st) == "table" then
       tried = tried + (tonumber(st.tried) or 0)
       with = with + (tonumber(st.withReag) or 0)
       ids = ids + (tonumber(st.idCount) or 0)
+      cOk = cOk + (tonumber(st.callOk) or 0)
+      cErr = cErr + (tonumber(st.callErr) or 0)
+      if not errShort and st.errShort then errShort = Txt(st.errShort, 60) end
       if not src and st.src then src, ex = tostring(st.src), tostring(st.ex or "?") end
     end
   end
@@ -410,10 +538,14 @@ function ns.ReagentSummary()
   local NEIN = "Zutaten-API: nein (Forever liefert keine Zutaten über C_TradeSkillUI)"
   if not apiAny then return NEIN end
   if tried == 0 then return "Zutaten-API: noch nicht gemessen (Beruf im Spiel öffnen, dann Debug-Log ansehen)" end
-  if with == 0 then return NEIN end
+  if with == 0 then
+    -- "nein" nur, wenn kein Aufruf fehlgeschlagen ist
+    if cErr > 0 then return "Zutaten-API: Aufruf fehlgeschlagen (" .. (errShort or "?") .. ")" end
+    return NEIN
+  end
   local state = (with == tried and ids > 0) and "ja" or "teilweise"
-  local s = "Zutaten-API: " .. state .. "; Quelle: " .. (src or "?") .. "; Beispiel: " .. (ex or "?")
-  if state == "teilweise" then s = s .. " [" .. with .. " von " .. tried .. " Beispielrezepten mit Zutaten" .. (ids == 0 and ", ohne itemID" or "") .. "]" end
+  local s = "Zutaten-API: " .. state .. "; Quelle: " .. (src and src:gsub("^C_TradeSkillUI%.", "") or "?") .. "; Beispiel: " .. (ex or "?")
+  if state == "teilweise" then s = s .. " [" .. with .. " von " .. tried .. " Beispielrezepten mit Zutaten" .. (ids == 0 and ", ohne itemID" or "") .. (cErr > 0 and (", " .. cErr .. " Aufrufe fehlgeschlagen") or "") .. "]" end
   return s
 end
 
@@ -424,6 +556,13 @@ function ns.ReagentLines()
   local m = db and type(db.measure) == "table" and type(db.measure.reagents) == "table" and db.measure.reagents or nil
   local profs = (m and type(m.profs) == "table") and SortedProfs(m) or {}
 
+  -- Aufrufart (erste erfolgreiche Variante je Beruf)
+  local vars = {}
+  for _, p in ipairs(profs) do
+    local st = m.profs[p]
+    if type(st) == "table" and st.variant then vars[#vars + 1] = Txt(p, 30) .. "=" .. Txt(st.variant, 20) end
+  end
+  if #vars > 0 then out[#out + 1] = "GetRecipeSchematic erfolgreicher Aufruf: " .. table.concat(vars, ", ") end
   -- B) Rezeptergebnis
   local rt, ry, fields = 0, 0, {}
   for _, p in ipairs(profs) do
@@ -446,6 +585,12 @@ function ns.ReagentLines()
     if not own and type(st) == "table" and st.own then own = Txt(st.own, 120) end
   end
   out[#out + 1] = "Besitz: " .. (own or "noch nicht gemessen (kein Beispiel-Item)")
+
+  -- D) Ergebnis-Item-ID je Beruf (aus GetRecipeItemLink)
+  for _, p in ipairs(profs) do
+    local st = m.profs[p]
+    if type(st) == "table" and st.resItem then out[#out + 1] = "Ergebnis-Item " .. Txt(p, 30) .. ": " .. Txt(st.resItem, 120) end
+  end
 
   -- A1) Existenz
   for _, g in ipairs(EXIST) do

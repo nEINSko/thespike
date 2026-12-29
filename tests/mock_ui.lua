@@ -1560,7 +1560,7 @@ do
   local rep = n1.BuildReport()
   check(rep:find("== Zutaten (Messung) ==", 1, true), "Zutaten: Abschnitt im Debug-Log")
   local s1 = sumLine(rep)
-  check(s1 and s1:find("Zutaten-API: ja; Quelle: C_TradeSkillUI.GetRecipeSchematic; Beispiel: Rez", 1, true) and s1:find("-> 2 Zutaten (Leinenstoff x4", 1, true), "Zutaten: Zusammenfassung ja: " .. tostring(s1))
+  check(s1 and s1:find("Zutaten-API: ja; Quelle: GetRecipeSchematic; Beispiel: Rez", 1, true) and s1:find("-> 2 Zutaten (Leinenstoff x4", 1, true), "Zutaten: Zusammenfassung ja: " .. tostring(s1))
   check(rep:find("Besitz: C_Item.GetItemCount(2000) liefert Zahl: ja", 1, true), "Zutaten: Besitz-Zeile")
   check(rep:find("Rezeptergebnis: 6 von 6", 1, true), "Zutaten: Rezeptergebnis-Zeile: " .. tostring(rep:match("Rezeptergebnis:[^\n]*")))
   check(rep:find("GetRecipeSchematic=ja", 1, true) and rep:find("GetTradeSkillNumReagents=nein", 1, true), "Zutaten: Existenzzeilen")
@@ -1602,11 +1602,18 @@ do
   C_TradeSkillUI.GetRecipeItemLink = function() error("link kaputt") end
   local n3 = run()
   local rep3 = n3.BuildReport()
-  check(sumLine(rep3) == "Zutaten-API: nein (Forever liefert keine Zutaten über C_TradeSkillUI)", "Zutaten: pcall-Fehler = 'nein', kein Absturz")
+  check(sumLine(rep3):find("Zutaten-API: Aufruf fehlgeschlagen (Schematic kaputt", 1, true) and not sumLine(rep3):find("nein", 1, true), "Zutaten: pcall-Fehler = 'Aufruf fehlgeschlagen', nicht 'nein': " .. tostring(sumLine(rep3)))
   check(rep3:find("Schematic: Fehler ", 1, true) and rep3:find("Schematic kaputt", 1, true), "Zutaten: Fehlertext statt Absturz")
-  local longest = 0
-  for l in rep3:gmatch("[^\n]+") do if l:find("Schematic: Fehler", 1, true) then local e = l:match("Schematic: Fehler (.-) / ") or l:match("Schematic: Fehler (.*)") longest = math.max(longest, #e) end end
-  check(longest > 0 and longest <= 82, "Zutaten: Fehlertext <= 80 Zeichen, ist " .. longest)
+  local longest, nfull = 0, 0
+  for l in rep3:gmatch("[^\n]+") do
+    if l:find("Schematic: Fehler", 1, true) then
+      local e = l:match("Schematic: Fehler (.-) / ") or l:match("Schematic: Fehler (.*)")
+      longest = math.max(longest, #e)
+      if #e > 150 then nfull = nfull + 1 end
+    end
+  end
+  check(longest > 80 and longest <= 200, "Zutaten: erster Fehler bis 200 Zeichen, ist " .. longest)
+  check(nfull == 1, "Zutaten: volle Meldung nur beim ersten Fehler je Beruf, Anzahl " .. nfull)
 
   issecretvalue = function(v) return v == "GEHEIM" or (type(v) == "table" and v.secret == true) end
   C_TradeSkillUI.GetRecipeSchematic = function() return { secret = true } end
@@ -1622,7 +1629,94 @@ do
   C_TradeSkillUI.GetRecipeSchematic = function(id) if id == 102 then return { reagentSlotSchematics = { { itemID = 9, quantityRequired = 2 } } } end return { reagentSlotSchematics = {} } end
   local n5 = run()
   local s5 = sumLine(n5.BuildReport())
-  check(s5 and s5:find("Zutaten-API: teilweise; Quelle: C_TradeSkillUI.GetRecipeSchematic", 1, true), "Zutaten: teilweise: " .. tostring(s5))
+  check(s5 and s5:find("Zutaten-API: teilweise; Quelle: GetRecipeSchematic", 1, true), "Zutaten: teilweise: " .. tostring(s5))
+
+  -- ===== v0.8.1 =====
+  local argLog
+  -- (a) wirft bei fehlendem 2. Argument
+  base()
+  C_TradeSkillUI.GetRecipeSchematic = function(id, recraft, lvl)
+    argLog = argLog or { n = select("#", id, recraft), recraft = recraft }
+    if recraft == nil then error("bad argument #2 to '?' (Usage: local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, isRecraft [, recipeLevel]))") end
+    return { reagentSlotSchematics = { { reagents = { { itemID = 2000 }, { itemID = 2002 } }, quantityRequired = 4, dataSlotType = 1, required = true },
+                                       { reagents = { { itemID = 2001 } }, quantityRequired = 1 } }, recipeID = id }
+  end
+  C_TradeSkillUI.GetRecipeItemLink = function(id) return "|cffffffff|Hitem:777::::|h[Ergebnis]|h|r" end
+  C_Item = { GetItemInfo = function(id) if id == 2000 then return "Leinenstoff" end end, GetItemCount = function(id) return 7 end }
+  local na = run()
+  local ra = na.BuildReport()
+  local sa = sumLine(ra)
+  check(argLog and argLog.recraft == false, "0.8.1(a): Aufruf mit (id,false)")
+  check(sa and sa:find("Zutaten-API: ja; Quelle: GetRecipeSchematic; Beispiel: Rez", 1, true) and sa:find("-> 2 Zutaten (Leinenstoff x4, ", 1, true), "0.8.1(a)/(e): ja mit Beispiel: " .. tostring(sa))
+  check(ra:find("erfolgreicher Aufruf: Schneiderei=(id,false)", 1, true), "0.8.1: erfolgreiche Variante im Log")
+  check(ra:find("reagentSlotSchematics 2 [Slot1: qty=4, reagents=2, itemID=2000, Name=Leinenstoff; Slot2: qty=1, reagents=1, itemID=2001, Name=nicht geladen]", 1, true), "0.8.1: Slotbeschreibung: " .. tostring(ra:match("Schematic: Aufruf[^\n]*")))
+  check(ra:find("Besitz: C_Item.GetItemCount(2000) liefert Zahl: ja (7)", 1, true), "0.8.1: Besitz mit itemID 2000")
+  check(ra:find("Ergebnis-Item Schneiderei: Rezept 102 -> Ergebnis-itemID 777; Name ohne Laden: nein", 1, true), "0.8.1: Ergebnis-Item-Zeile: " .. tostring(ra:match("Ergebnis%-Item Schneiderei[^\n]*")))
+  -- Besitz-Fehler
+  C_Item.GetItemCount = function() error("count kaputt") end
+  local nb = run()
+  check(nb.BuildReport():find("GetItemCount(2000): Fehler count kaputt", 1, true), "0.8.1: Besitz-Fehlermeldung")
+  C_Item.GetItemCount = function() return 7 end
+
+  -- (b) klappt nur mit (id,false,nil)
+  base()
+  C_TradeSkillUI.GetRecipeSchematic = function(id, recraft, ...)
+    if select("#", ...) < 1 then error("bad argument #3 to '?' (Usage: x)") end
+    if select(1, ...) ~= nil then error("nur nil") end
+    return { reagentSlotSchematics = { { itemID = 5, quantityRequired = 2 } } }
+  end
+  local nbb = run()
+  local rb = nbb.BuildReport()
+  check(sumLine(rb):find("Zutaten-API: ja;", 1, true), "0.8.1(b): ja mit (id,false,nil): " .. tostring(sumLine(rb)))
+  check(rb:find("erfolgreicher Aufruf: Schneiderei=(id,false,nil)", 1, true) and rb:find("erster Versuch scheiterte", 1, true), "0.8.1(b): Variante + erster Fehler im Log")
+
+  -- (c) wirft immer
+  base()
+  C_TradeSkillUI.GetRecipeSchematic = function() error("bad argument #2 to '?' (Usage: GetRecipeSchematic(recipeID, isRecraft))") end
+  local nc = run()
+  local sc = sumLine(nc.BuildReport())
+  check(sc and sc:find("Zutaten-API: Aufruf fehlgeschlagen (bad argument #2", 1, true) and not sc:find("nein", 1, true), "0.8.1(c): Aufruf fehlgeschlagen, nicht 'nein': " .. tostring(sc))
+
+  -- (d) leere reagentSlotSchematics -> 'nein' nur hier
+  base()
+  C_TradeSkillUI.GetRecipeSchematic = function() return { reagentSlotSchematics = {}, recipeID = 1 } end
+  local nd = run()
+  check(sumLine(nd.BuildReport()) == "Zutaten-API: nein (Forever liefert keine Zutaten über C_TradeSkillUI)", "0.8.1(d): leer -> nein: " .. tostring(sumLine(nd.BuildReport())))
+
+  -- erwartete Felder fehlen -> Ebenen-Namen
+  C_TradeSkillUI.GetRecipeSchematic = function() return { foo = { bar = 1 }, name = "x" } end
+  local nf = run()
+  local rf = nf.BuildReport()
+  check(rf:find("Feld reagentSlotSchematics fehlt; Ebenen: foo:table{bar:number} name:string", 1, true), "0.8.1: fehlende Felder -> Ebenen-Namen: " .. tostring(rf:match("Schematic: Aufruf[^\n]*")))
+
+  -- (f) Migration
+  base()
+  C_TradeSkillUI.GetRecipeSchematic = function(id, r) return { reagentSlotSchematics = { { itemID = 5, quantityRequired = 2 } } } end
+  local nm = fresh()
+  nm.DB().measure = { reagents = { profs = { Alt = { tried = 6, withReag = 0, idCount = 0, resTried = 0, resYes = 0 } }, lines = { "Alt: x" } } }
+  check(sumLine(nm.BuildReport()):find("nein", 1, true) == nil, "0.8.1(f): alter 'nein'-Wert aus 0.7.1 wird nicht mehr angezeigt: " .. tostring(sumLine(nm.BuildReport())))
+  check(nm.DB().measure.version == 2 and nm.DB().measure.reagents == nil, "0.8.1(f): reagents geleert, version = 2")
+  local nm2 = fresh()
+  nm2.DB().measure = { reagents = { profs = {}, lines = { "Alt: x" } } }
+  nm2.frame._scripts.OnEvent(nm2.frame, "PLAYER_ENTERING_WORLD")
+  nm2.frame._scripts.OnEvent(nm2.frame, "TRADE_SKILL_SHOW") adv(0.3)
+  local mm = nm2.DB().measure
+  check(mm.version == 2 and mm.reagents and #mm.reagents.lines == 6 and not nm2.BuildReport():find("Alt: x", 1, true), "0.8.1(f): Migration beim Messen, alte Zeilen weg")
+
+  -- (g) secret + leere DB
+  issecretvalue = function(v) return v == "GEHEIM" or (type(v) == "table" and v.secret == true) end
+  C_TradeSkillUI.GetRecipeSchematic = function() return { secret = true } end
+  local ng = run()
+  check(not ng.BuildReport():find("GEHEIM", 1, true) and sumLine(ng.BuildReport()) ~= nil, "0.8.1(g): secret-Tabelle ohne Absturz")
+  C_TradeSkillUI.GetRecipeSchematic = function() return { reagentSlotSchematics = { { quantityRequired = "GEHEIM", reagents = { { itemID = "GEHEIM" } } } } } end
+  local ng2 = run()
+  check(not ng2.BuildReport():find("GEHEIM", 1, true), "0.8.1(g): secret-Felder im Slot werden nicht ausgegeben")
+  issecretvalue = nil
+  local ne = fresh()
+  ne.DB().measure = nil
+  check(sumLine(ne.BuildReport()):find("noch nicht gemessen", 1, true) and ne.DB().measure.version == 2, "0.8.1(g): leere DB")
+  ne.DB().measure = nil ne.DB().chars = nil
+  check(pcall(ne.BuildReport), "0.8.1(g): leere DB ohne Absturz")
 
   -- 4) leere DB / noch nicht gemessen
   base() C_TradeSkillUI.GetRecipeSchematic = function() return {} end

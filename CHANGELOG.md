@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.8.1 (29.12.2026)
+- Debug-Log: Zutaten-Messung korrigiert.
+
 ## 0.8.0 (29.12.2026)
 - Neu: Das Addon sagt dir jetzt im Spiel, wenn es eine neue Version gibt.
 - Der Hinweis kommt nur, wenn ein Gildenmitglied die neuere Version hat.
