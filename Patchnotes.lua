@@ -43,6 +43,29 @@ function P.Text(src)
   return table.concat(parts, "\n\n")
 end
 
+-- ---------------------------------------------------------------- Auf-/Zuklappen (nur Sitzung, nie gespeichert)
+-- P.open[version] = true/false; nicht gesetzt = Standard (nur die neueste Version, Index 1, ist offen).
+-- Die Tabelle lebt nur im Arbeitsspeicher: nach Login/Reload (und damit nach einem Update) gilt wieder der Standard.
+P.open = {}
+
+function P.IsOpen(version, index)
+  local v = P.open[version]
+  if v == nil then return index == 1 end
+  return v
+end
+
+function P.Toggle(version, index)
+  P.open[version] = not P.IsOpen(version, index)
+  return P.open[version]
+end
+
+function P.SetAll(entries, state)
+  P.open = {}
+  for _, e in ipairs(entries or P.Entries()) do P.open[e.version] = state and true or false end
+end
+
+function P.ResetOpen() P.open = {} end
+
 -- ---------------------------------------------------------------- Neu-Hinweis
 local function State()
   local db = ns.DB and ns.DB()

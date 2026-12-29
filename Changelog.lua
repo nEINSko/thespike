@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.5.2", date = "29.12.2026", items = {
+    "Patchnotes: Nur die neueste Version ist offen, ältere kannst du aufklappen.",
+  } },
   { version = "0.5.1", date = "29.12.2026", items = {
     "Behoben: Dein eigener Char wurde als anderer Spieler gezählt.",
     "Berufe wie Erste Hilfe und Kochkunst erscheinen jetzt immer in der Liste.",

@@ -31,6 +31,7 @@ function Region:SetText(t) self._text = t or "" if self._scripts.OnTextChanged t
 function Region:GetText() return self._text end
 function Region:SetSize(w, h) self._w, self._h = w, h end
 function Region:SetWidth(w) self._w = w end
+function Region:SetHeight(h) self._h = h end
 function Region:GetWidth() return self._w end
 function Region:GetCenter() return 500, 400 end
 function Region:SetMinMaxValues(a, b) self._min, self._max = a, b if self._val > b then self._val = b end end
@@ -657,15 +658,68 @@ for _, style in ipairs({ "blizzard", "flat" }) do
   check(#win.tabs == 4 and win.tabs[4].key == "patchnotes", style .. ": Tab am Ende der Leiste")
   check(win.activeKey == "patchnotes", style .. ": Tab aktiv")
   local pt = tabOf(win, "patchnotes").ui
-  check(pt.text and pt.text._text:find("Version 0.4.2", 1, true) and pt.text._text:find("\226\128\162", 1, true), style .. ": Text mit Version und Punkt")
-  check(pt.text._text:find("|cffffd100Version 0.4.2", 1, true), style .. ": Überschrift gold")
-  check(pt.text._text:find("(29.12.2026)", 1, true), style .. ": Datum")
-  check(pt.text._text:find("Version 0.4.2", 1, true) < pt.text._text:find("Version 0.4.1", 1, true), style .. ": neueste oben")
+  local function headTexts() local t = {} for i, r in ipairs(pt.rows) do if r.head._shown and r.entry then t[#t + 1] = r.title._text end end return t end
+  local v1, v2 = pt.entries[1].version, pt.entries[2].version
+  check(pt.rows[1].title._text:find("|cffffd100Version " .. v1, 1, true), style .. ": Überschrift gold")
+  check(pt.rows[1].title._text:find("(29.12.2026)", 1, true), style .. ": Datum")
+  check(pt.rows[1].title._text:find("Version " .. v1, 1, true) and pt.rows[2].title._text:find("Version " .. v2, 1, true), style .. ": neueste oben")
+  check(pt.rows[1].body._shown and pt.rows[1].body._text:find("\226\128\162", 1, true), style .. ": Stichpunkte mit Punkt (neueste offen)")
   check(pt.empty._shown == false, style .. ": 'Keine Patchnotes' versteckt")
   check(pt.scroll and pt.scroll._scripts.OnMouseWheel, style .. ": scrollbar")
   pt.scroll._scripts.OnMouseWheel(pt.scroll, -1)
   if win._scripts.OnSizeChanged then win._scripts.OnSizeChanged(win) end
   check(chatCount("Fehler") == 0, style .. ": keine Fehlermeldung")
+end
+
+-- a2) v0.5.2: einklappbar. Standard: nur Index 1 offen; Klick; Alle auf/zu; Zustand bleibt; Reset beim Neuaufbau
+do
+  local nf = fresh()
+  nf.Settings().style = "blizzard"
+  nf.ShowWindow("patchnotes")
+  local win = nf.GetWindow()
+  local pt = tabOf(win, "patchnotes").ui
+  local n = #pt.entries
+  check(n >= 8, "einklappbar: Einträge da (" .. n .. ")")
+  local function openSet() local o = {} for i = 1, n do if pt.rows[i].body._shown then o[#o + 1] = i end end return table.concat(o, ",") end
+  check(openSet() == "1", "Standard: nur Index 1 offen, ist: " .. openSet())
+  check(pt.rows[1].sign and pt.rows[1].sign._text == "[-]" and pt.rows[2].sign._text == "[+]", "Fallback [-]/[+] ohne Atlas")
+  check(pt.rows[2].head._scripts.OnClick and pt.rows[2].hl, "Kopfzeile klickbar mit Hervorhebung")
+  pt.rows[3].head._scripts.OnClick(pt.rows[3].head)
+  check(openSet() == "1,3", "Klick klappt Index 3 auf: " .. openSet())
+  check(pt.rows[3].sign._text == "[-]", "Symbol wechselt auf [-]")
+  pt.rows[1].head._scripts.OnClick(pt.rows[1].head)
+  check(openSet() == "3", "Klick klappt Index 1 zu: " .. openSet())
+  pt.rows[3].head._scripts.OnClick(pt.rows[3].head)
+  check(openSet() == "", "erneuter Klick klappt wieder zu")
+  local hBefore = pt.child._h
+  pt.expandAll._scripts.OnClick(pt.expandAll)
+  local function countOpen() local c = 0 for i = 1, n do if pt.rows[i].body._shown then c = c + 1 end end return c end
+  check(countOpen() == n, "Alle aufklappen: alle offen: " .. countOpen() .. "/" .. n)
+  check(pt.child._h > hBefore, "Höhe wächst beim Aufklappen")
+  pt.collapseAll._scripts.OnClick(pt.collapseAll)
+  check(openSet() == "", "Alle zuklappen: keine offen")
+  check(pt.expandAll._text == "Alle aufklappen" and pt.collapseAll._text == "Alle zuklappen", "Knopftexte Deutsch")
+  -- Tabwechsel: Zustand bleibt
+  pt.rows[4].head._scripts.OnClick(pt.rows[4].head)
+  win.tabs[1].button._scripts.OnClick(win.tabs[1].button)
+  check(win.activeKey == "chars", "Tabwechsel zu Chars")
+  nf.ShowWindow("patchnotes")
+  check(openSet() == "4", "Zustand bleibt nach Tabwechsel: " .. openSet())
+  -- Neuaufbau / Reload: wieder Standard
+  local nr = fresh()
+  nr.Settings().style = "flat"
+  nr.ShowWindow("patchnotes")
+  local pt2 = tabOf(nr.GetWindow(), "patchnotes").ui
+  local o2 = {} for i = 1, #pt2.entries do if pt2.rows[i].body._shown then o2[#o2 + 1] = i end end
+  check(table.concat(o2, ",") == "1", "Reload: wieder nur Index 1 offen, ist: " .. table.concat(o2, ","))
+  check(nr.DB().patchOpen == nil and nr.Patchnotes.open ~= nf.Patchnotes.open, "Zustand nicht gespeichert")
+  -- Atlas vorhanden -> Textur statt Text
+  local savedTex = C_Texture
+  C_Texture = { GetAtlasInfo = function(a) if a == "common-icon-plus" or a == "common-icon-minus" then return {} end return nil end }
+  local na = fresh() na.Settings().style = "blizzard" na.ShowWindow("patchnotes")
+  local pa = tabOf(na.GetWindow(), "patchnotes").ui
+  check(pa.iconAtlas and pa.rows[1].icon and not pa.rows[1].sign, "Atlas vorhanden: Textur-Symbol")
+  C_Texture = savedTex
 end
 
 -- b) fehlendes / kaputtes Changelog-Objekt: kein Absturz, "Keine Patchnotes"
@@ -680,7 +734,7 @@ for name, bad in pairs({ nilvalue = false, notTable = "kaputt", empty = {}, junk
     check(ok and win and win:IsShown(), name .. "/" .. style .. ": Fenster ohne Absturz")
     local pt = tabOf(win, "patchnotes").ui
     if name == "junk" then
-      check(pt.text._text:find("Version 1.0", 1, true), name .. "/" .. style .. ": Rest bleibt lesbar")
+      check(pt.rows[1] and pt.rows[1].title._text:find("Version 1.0", 1, true), name .. "/" .. style .. ": Rest bleibt lesbar")
     else
       check(pt.empty._shown == true and pt.empty._text == "Keine Patchnotes", name .. "/" .. style .. ": zeigt 'Keine Patchnotes'")
     end

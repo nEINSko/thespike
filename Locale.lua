@@ -15,6 +15,8 @@ L.TAB_RECIPES      = "Rezepte"
 L.TAB_PATCHNOTES   = "Patchnotes"
 L.PN_VERSION       = "Version %s"
 L.NO_PATCHNOTES    = "Keine Patchnotes"
+L.PN_EXPAND_ALL    = "Alle aufklappen"
+L.PN_COLLAPSE_ALL  = "Alle zuklappen"
 L.PN_UPDATED       = "The Spike wurde auf %s aktualisiert: /spike patchnotes"
 
 L.COL_NAME         = "Name"

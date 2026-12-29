@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.5.2 (29.12.2026)
+- Patchnotes: Nur die neueste Version ist offen, ältere kannst du aufklappen.
+
 ## 0.5.1 (29.12.2026)
 - Behoben: Dein eigener Char wurde als anderer Spieler gezählt.
 - Berufe wie Erste Hilfe und Kochkunst erscheinen jetzt immer in der Liste.

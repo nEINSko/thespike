@@ -356,15 +356,80 @@ function UI.BuildPatchnotes(panel)
   local child = CreateFrame("Frame", nil, scroll)
   child:SetSize(500, 100)
   scroll:SetScrollChild(child)
-  local text = UI.NewFont(child, "GameFontHighlight")
-  text:SetPoint("TOPLEFT", child, "TOPLEFT", 4, -4)
-  if text.SetWordWrap then pcall(text.SetWordWrap, text, true) end
-  if text.SetJustifyV then pcall(text.SetJustifyV, text, "TOP") end
-  if text.SetSpacing then pcall(text.SetSpacing, text, 2) end
   tab.empty = UI.NewFont(panel, "GameFontDisable", "CENTER")
   tab.empty:SetPoint("CENTER", panel, "CENTER", 0, 0)
   tab.empty:SetText(L.NO_PATCHNOTES)
-  tab.scroll, tab.text, tab.child = scroll, text, child
+  tab.scroll, tab.child = scroll, child
+  tab.rows, tab.entries = {}, {}
+
+  -- Knöpfe oben: Alle aufklappen / Alle zuklappen
+  local function MakeButton(label, onClick)
+    local b
+    for _, tpl in ipairs({ "UIPanelButtonTemplate", false }) do
+      local ok, x = pcall(CreateFrame, "Button", nil, panel, tpl or nil)
+      if ok and x then b = x break end
+    end
+    b:SetSize(120, 20)
+    b:SetText(label)
+    b:SetScript("OnClick", UI.Guard(onClick))
+    return b
+  end
+  tab.expandAll = MakeButton(L.PN_EXPAND_ALL, function() ns.Patchnotes.SetAll(tab.entries, true) tab.Render(true) end)
+  tab.collapseAll = MakeButton(L.PN_COLLAPSE_ALL, function() ns.Patchnotes.SetAll(tab.entries, false) tab.Render(true) end)
+  tab.expandAll:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -4)
+  tab.collapseAll:SetPoint("TOPLEFT", panel, "TOPLEFT", 130, -4)
+  scroll:ClearAllPoints()
+  scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -30)
+  scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 4)
+
+  -- Plus/Minus: Blizzard-Atlas, nur wenn beide vorhanden; sonst Text [+] / [-]
+  local ICONS = { { "Campaign_HeaderIcon_Closed", "Campaign_HeaderIcon_Open" }, { "common-icon-plus", "common-icon-minus" } }
+  local function HasAtlas(a)
+    if not (C_Texture and C_Texture.GetAtlasInfo) then return false end
+    local ok, info = pcall(C_Texture.GetAtlasInfo, a)
+    return ok and info ~= nil and info ~= false
+  end
+  local plusAtlas, minusAtlas
+  for _, pair in ipairs(ICONS) do
+    if HasAtlas(pair[1]) and HasAtlas(pair[2]) then plusAtlas, minusAtlas = pair[1], pair[2] break end
+  end
+  tab.iconAtlas = plusAtlas and { plus = plusAtlas, minus = minusAtlas } or nil
+
+  local HEAD_H = 22
+  local function GetRow(i)
+    local r = tab.rows[i]
+    if r then return r end
+    r = {}
+    r.head = CreateFrame("Button", nil, child)
+    r.head:SetHeight(HEAD_H)
+    r.bg = r.head:CreateTexture(nil, "BACKGROUND")
+    r.bg:SetAllPoints(r.head)
+    UI.SetColor(r.bg, 0.2, 0.17, 0.05, 0.6)
+    r.hl = r.head:CreateTexture(nil, "HIGHLIGHT")
+    r.hl:SetAllPoints(r.head)
+    UI.SetColor(r.hl, 1, 1, 1, 0.12)
+    if tab.iconAtlas then
+      r.icon = r.head:CreateTexture(nil, "ARTWORK")
+      r.icon:SetSize(14, 14)
+      r.icon:SetPoint("LEFT", r.head, "LEFT", 6, 0)
+    else
+      r.sign = UI.NewFont(r.head, "GameFontNormalSmall")
+      r.sign:SetPoint("LEFT", r.head, "LEFT", 6, 0)
+    end
+    r.title = UI.NewFont(r.head, "GameFontNormal")
+    r.title:SetPoint("LEFT", r.head, "LEFT", 28, 0)
+    r.body = UI.NewFont(child, "GameFontHighlight")
+    if r.body.SetWordWrap then pcall(r.body.SetWordWrap, r.body, true) end
+    if r.body.SetJustifyV then pcall(r.body.SetJustifyV, r.body, "TOP") end
+    if r.body.SetSpacing then pcall(r.body.SetSpacing, r.body, 2) end
+    r.head:SetScript("OnClick", UI.Guard(function()
+      if not r.entry then return end
+      ns.Patchnotes.Toggle(r.entry.version, r.index)
+      tab.Render(true)
+    end))
+    tab.rows[i] = r
+    return r
+  end
 
   scroll:EnableMouseWheel(true)
   scroll:SetScript("OnMouseWheel", UI.Guard(function(self, delta)
@@ -375,28 +440,72 @@ function UI.BuildPatchnotes(panel)
     self:SetVerticalScroll(math.max(0, math.min(max, cur - delta * 40)))
   end))
 
-  -- Breite an das Fenster anpassen (Umbruch), Höhe an den Text (damit gescrollt werden kann)
-  function tab.Layout()
+  -- Zeilen setzen (Kopfzeile + ggf. Stichpunkte) und Höhe neu berechnen.
+  -- keepScroll: Position behalten (nur auf den neuen Maximalwert begrenzen).
+  function tab.Render(keepScroll)
+    local P = ns.Patchnotes
+    local entries = P and P.Entries() or {}
+    tab.entries = entries
     local w = scroll.GetWidth and scroll:GetWidth()
     if type(w) ~= "number" or w < 100 then w = 500 end
     child:SetWidth(w)
-    text:SetWidth(w - 12)
-    local h = text.GetStringHeight and text:GetStringHeight()
-    if type(h) ~= "number" or h <= 0 then
-      local _, n = (text:GetText() or ""):gsub("\n", "\n")
-      h = (n + 1) * 15
+    local y = 4
+    for i, e in ipairs(entries) do
+      local r = GetRow(i)
+      local open = P.IsOpen(e.version, i)
+      r.entry, r.index = e, i
+      r.head:ClearAllPoints()
+      r.head:SetPoint("TOPLEFT", child, "TOPLEFT", 2, -y)
+      r.head:SetWidth(w - 6)
+      if r.icon then
+        if r.icon.SetAtlas then r.icon:SetAtlas(open and tab.iconAtlas.minus or tab.iconAtlas.plus) end
+      else
+        r.sign:SetText(open and "[-]" or "[+]")
+      end
+      r.title:SetText("|cffffd100" .. string.format(L.PN_VERSION, e.version) .. "|r" .. (e.date and ("  |cff999999(" .. e.date .. ")|r") or ""))
+      r.head:Show()
+      y = y + HEAD_H + 2
+      if open and #e.items > 0 then
+        local lines = {}
+        for _, it in ipairs(e.items) do lines[#lines + 1] = "\226\128\162 " .. it end -- U+2022
+        r.body:SetText(table.concat(lines, "\n"))
+        r.body:ClearAllPoints()
+        r.body:SetPoint("TOPLEFT", child, "TOPLEFT", 24, -y)
+        r.body:SetWidth(w - 36)
+        local h = r.body.GetStringHeight and r.body:GetStringHeight()
+        if type(h) ~= "number" or h <= 0 then h = #lines * 15 end
+        r.body:SetHeight(h)
+        r.body:Show()
+        y = y + h + 8
+      else
+        r.body:SetText("")
+        r.body:Hide()
+      end
     end
-    child:SetHeight(h + 12)
+    for i = #entries + 1, #tab.rows do
+      tab.rows[i].entry = nil
+      tab.rows[i].head:Hide()
+      tab.rows[i].body:Hide()
+    end
+    child:SetHeight(y + 8)
+    local has = #entries > 0
+    scroll:SetShown(has)
+    tab.expandAll:SetShown(has)
+    tab.collapseAll:SetShown(has)
+    tab.empty:SetShown(not has)
+    if scroll.SetVerticalScroll then
+      local cur = keepScroll and scroll.GetVerticalScroll and scroll:GetVerticalScroll() or 0
+      if type(cur) ~= "number" then cur = 0 end
+      local sh = scroll.GetHeight and scroll:GetHeight()
+      local max = type(sh) == "number" and math.max(0, y + 8 - sh) or cur
+      scroll:SetVerticalScroll(math.max(0, math.min(max, cur)))
+    end
   end
 
-  function tab.Refresh()
-    local str = ns.Patchnotes and ns.Patchnotes.Text() or nil
-    text:SetText(str or "")
-    text:SetShown(str ~= nil)
-    scroll:SetShown(str ~= nil)
-    tab.empty:SetShown(str == nil)
-    tab.Layout()
-    if scroll.SetVerticalScroll then scroll:SetVerticalScroll(0) end
-  end
+  -- Fenstergröße geändert: Breite/Umbruch neu, Scrollposition behalten
+  function tab.Layout() tab.Render(true) end
+
+  -- Tab (wieder) geöffnet: Zustand der Versionen bleibt, Scroll oben
+  function tab.Refresh() tab.Render(false) end
   return tab
 end
