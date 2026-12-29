@@ -2,12 +2,13 @@
 ## Title: The Spike
 ## Notes: Gildenübersicht: Chars, Berufe und Rezepte, per Gildensync mit anderen Mitgliedern geteilt
 ## Author: Klausi Combat
-## Version: 0.4.0
+## Version: 0.4.1
 ## SavedVariables: TheSpikeDB
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 
 Locale.lua
 Core.lua
+Log.lua
 Data.lua
 Scan.lua
 Comm.lua
@@ -17,4 +18,5 @@ UI\MainWindow.lua
 UI\BlizzWindow.lua
 UI\Window.lua
 UI\Minimap.lua
+UI\LogWindow.lua
 UI\Slash.lua

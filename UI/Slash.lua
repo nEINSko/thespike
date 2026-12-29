@@ -103,15 +103,7 @@ ns.Commands.find = function(arg)
 end
 
 ns.Commands.debug = function()
-  local checks = {
-    "GetProfessions", "GetProfessionInfo", "GetNumSkillLines", "GetSkillLineInfo",
-    "C_TradeSkillUI.GetAllRecipeIDs", "C_TradeSkillUI.GetRecipeInfo", "C_TradeSkillUI.GetBaseProfessionInfo",
-    "C_TradeSkillUI.IsTradeSkillLinked", "C_TradeSkillUI.IsTradeSkillGuild",
-    "GetNumTradeSkills", "GetTradeSkillInfo", "GetTradeSkillLine", "GetTradeSkillRecipeLink",
-    "IsTradeSkillLinked", "IsTradeSkillGuild",
-    "GetNumCrafts", "GetCraftInfo", "GetCraftName", "GetCraftDisplaySkillLine", "GetCraftRecipeLink",
-    "C_ChatInfo.SendAddonMessage", "SendAddonMessage", "ChatThrottleLib",
-  }
+  local checks = ns.DEBUG_APIS
   local okList, missing = {}, {}
   for _, path in ipairs(checks) do
     local v = ns.Resolve(path)
@@ -180,6 +172,21 @@ ns.Commands.debug = function()
   if ns.Sync then
     for _, line in ipairs(ns.Sync.DebugLines()) do P(line) end
   end
+end
+
+ns.Commands.log = function()
+  if ns.ShowLogWindow then ns.ShowLogWindow() else P("Log-Fenster nicht geladen.") end
+end
+
+ns.Commands.ruhig = function(arg)
+  arg = (arg or ""):lower()
+  local on
+  if arg == "an" or arg == "ein" then on = true
+  elseif arg == "aus" then on = false
+  elseif arg == "" then on = not ns.Quiet()
+  else P(ns.L.QUIET_USAGE) return end
+  ns.SetQuiet(on)
+  P(on and ns.L.QUIET_ON or ns.L.QUIET_OFF)
 end
 
 ns.Commands.help = function()

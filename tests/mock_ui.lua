@@ -164,7 +164,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 12, "TOC hat 12 Lua-Dateien, hat " .. #toc)
+check(#toc == 14, "TOC hat 14 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -331,6 +331,7 @@ check(n3.ActiveStyle() == "flat", "Checkbox im Blizzard-Fenster schaltet auf ein
 -- B) ein Template fehlt -> Fallback + eine Chatzeile
 installXML("SearchBoxTemplate")
 local n4 = fresh()
+n4.DB().quiet = false -- nicht ruhig: Hinweiszeilen wie bisher
 check(not n4.BlizzAvailable() and n4.BlizzMissing():find("SearchBoxTemplate"), "fehlendes Template erkannt")
 check(n4.ActiveStyle() == "flat", "Fallback einfach bei fehlendem Template")
 check(n4.ShowWindow(), "ShowWindow im Fallback")
@@ -347,6 +348,7 @@ check(n5.ActiveStyle() == "flat" and n5.ShowWindow(), "ohne C_XMLUtil: einfach")
 installXML(nil)
 templatesMissing = { PanelTabButtonTemplate = true } -- GetTemplateInfo sagt ja, CreateFrame wirft
 local n6 = fresh()
+n6.DB().quiet = false
 check(n6.ActiveStyle() == "blizzard", "vor dem Bau: Blizzard gewählt")
 check(n6.ShowWindow(), "Fehler im Bau -> ShowWindow klappt trotzdem")
 check(n6.ActiveStyle() == "flat" and n6.Flat.Peek() and n6.Flat.Peek():IsShown(), "auf einfachen Stil umgeschaltet")
@@ -473,6 +475,141 @@ CHAT = {} SlashCmdList.THESPIKE("debug")
 check(table.concat(CHAT, "\n"):find("TRADE_SKILL_LIST_UPDATE=|cffff4444NEIN"), "debug: NEIN für fehlendes Event")
 Region.RegisterEvent = origReg
 C_Timer, C_TradeSkillUI, GetProfessions, GetProfessionInfo = nil, nil, nil, nil
+
+-- ================= v0.4.1: Debug-Log, Ringpuffer, Ruhiger Modus =================
+installBlizzFuncs() installXML(nil)
+local function chatHas(pat) for _, m in ipairs(CHAT) do if m:find(pat) then return true end end return false end
+
+-- Ringpuffer: Grenze, Zusammenfassen, Level, Bereinigung
+local nl = fresh()
+check(#CHAT == 0, "ruhig: nach Laden keine Chatzeile, waren " .. #CHAT)
+check(nl.Quiet() == true and nl.DB().quiet == true, "Ruhiger Modus ist Standard (leere DB)")
+for i = 1, 250 do nl.Log("INFO", "Eintrag " .. i) end
+check(#nl.logRing == 200, "Ringpuffer max. 200, ist " .. #nl.logRing)
+check(nl.logRing[#nl.logRing].text == "Eintrag 250", "neuester Eintrag zuletzt")
+nl.LogClear()
+for i = 1, 12 do nl.Log("WARN", "gleich") end
+check(#nl.logRing == 1 and nl.logRing[1].n == 12, "gleiche Meldung zusammengefasst (x12)")
+check(nl.LogLines(40)[1]:find("x12"), "Zeile zeigt '... x12'")
+nl.Log("BOGUS", "level") check(nl.logRing[#nl.logRing].level == "INFO", "unbekanntes Level -> INFO")
+nl.Log("INFO", "mail a.b@example.com tag Max#1234 |cffff0000rot|r")
+local lastE = nl.logRing[#nl.logRing].text
+check(not lastE:find("@") and not lastE:find("#1234") and not lastE:find("|c"), "Mail/Battle.net-Tag/Farbcodes entfernt: " .. lastE)
+issecretvalue = function(v) return v == "GEHEIM" end
+local cnt = #nl.logRing nl.Log("INFO", "GEHEIM") check(#nl.logRing == cnt, "geheimer Wert nie im Log")
+issecretvalue = nil
+
+-- Persistenz: nur ERROR, max. 20
+nl.LogClear()
+for i = 1, 30 do nl.Log("ERROR", "Fehler " .. i) end
+nl.Log("INFO", "nur Sitzung")
+local el = nl.DB().errorLog
+check(#el == 20 and el[20].text == "Fehler 30", "SavedVariables: letzte 20 ERRORs, ist " .. #el)
+for _, e in ipairs(el) do check(e.text:find("Fehler"), "nur ERROR persistiert") break end
+check(nl.DB().logRing == nil and nl.DB().log == nil, "Puffer selbst nicht in SavedVariables")
+-- ERROR-Zusammenfassung auch im Persist
+nl.Log("ERROR", "Dauerfehler") nl.Log("ERROR", "Dauerfehler") nl.Log("ERROR", "Dauerfehler")
+check(nl.DB().errorLog[#nl.DB().errorLog].n == 3, "persistierte ERRORs zusammengefasst")
+
+-- Bericht bei leerer DB
+local nr = fresh()
+local okr, rep = pcall(nr.BuildReport)
+check(okr and type(rep) == "string" and #rep > 500, "Bericht bei leerer DB, Länge " .. tostring(okr and #rep or rep))
+for _, h in ipairs({ "== Addon / Client ==", "== Char / Realm / Gilde ==", "== Fenster ==", "== APIs / Events ==", "== Scan ==", "== Sync ==", "== Optionen ==", "== Speicher / Leistung ==", "== Log (letzte 40" }) do
+  check(rep:find(h, 1, true), "Bericht-Abschnitt " .. h)
+end
+check(rep:find("Addon%-Version: ") and rep:find("WOW_PROJECT_ID") and rep:find("Realm%-Fallback aktiv: JA"), "Bericht: Version, Projekt-ID, Realm-Fallback")
+check(rep:find("Fensterstil: aktiv") and rep:find("Blizzard%-Bau:"), "Bericht: Fensterstil/Blizzard-Bau")
+check(rep:find("Minimap%-Button sichtbar: ja") and rep:find("Sync: aus") or rep:find("Sync: an"), "Bericht: Optionen")
+check(#nr.BuildReport() < 8000, "Bericht < 8000 Zeichen")
+
+-- Bericht bei gefüllter DB (Scan + Gildendaten + Sync-Zustand)
+local nf = fresh()
+nf.frame._scripts.OnEvent(nf.frame, "PLAYER_ENTERING_WORLD")
+local cf = nf.GetChar(true)
+cf.professions = { { name = "Schneiderei", skill = 100, max = 300 } } cf.recipes = { Schneiderei = { [1] = "A", [2] = "B" } }
+nf.scanByProf.Schneiderei = { prof = "Schneiderei", count = 2, source = "C_TradeSkillUI", trigger = "TRADE_SKILL_SHOW", time = os.time() }
+nf.DB().guild = { Gilde = { ["Realm-Fremd"] = { rids = { Kochen = { 1, 2, 3 } }, professions = {}, stamp = os.time(), from = "Fremd" } } }
+nf.DB().chars["Realm-Zwei"] = { recipes = { Kochen = { [9] = "X" } }, professions = {} }
+nf.Log("ERROR", "Testfehler") nf.Log("INFO", "Sync Hello von Fremd")
+local rf = nf.BuildReport()
+check(rf:find("Beruf Schneiderei 100/300: 2 Rezepte gespeichert") and rf:find("Scan 2 via C_TradeSkillUI"), "Bericht: Scan je Beruf")
+check(rf:find("eigene Chars 2 %(3 Rezepte%) | aus Gilde 1 %(3 Rezepte%)") or rf:find("eigene Chars 2 %(3 Rezepte%)"), "Bericht: eigene vs. Gilde")
+check(rf:find("Testfehler") and rf:find("Hello von Fremd"), "Bericht enthält Logzeilen")
+check(rf:find("Prefix 'TheSpike' registriert") and rf:find("Peers: "), "Bericht: Sync-Abschnitt")
+-- Datenschutz im Bericht
+check(not rf:find("|c") and not rf:find("@"), "Bericht ohne Farbcodes/Mail")
+-- Fehlerhafte Sync-Funktion fängt der Bericht je Abschnitt ab
+local oldDL = nf.Sync.DebugLines nf.Sync.DebugLines = function() error("kaputt") end
+local rb = nf.BuildReport()
+check(rb:find("Abschnitt fehlgeschlagen") and rb:find("== Log"), "ein kaputter Abschnitt bricht den Bericht nicht ab")
+nf.Sync.DebugLines = oldDL
+
+-- Fenster
+local nw = fresh()
+local okw = nw.ShowLogWindow() if not okw then print("LASTERR", nw.lastError) end
+check(okw, "ShowLogWindow")
+local lw = nw.PeekLogWindow()
+check(lw and lw:IsShown(), "Log-Fenster offen")
+check(lw.edit:GetText() == lw.reportText and #lw.reportText > 500, "EditBox enthält den Bericht")
+local hl, focus = 0, 0
+function lw.edit:HighlightText() hl = hl + 1 end
+function lw.edit:SetFocus() focus = focus + 1 end
+lw:Hide() check(not lw:IsShown(), "Log-Fenster schließt")
+lw:Show() check(hl == 1 and focus == 1, "Öffnen markiert alles und setzt Fokus")
+local orig = lw.reportText
+lw.edit._text = "getippt"
+lw.edit._scripts.OnTextChanged(lw.edit, true)
+check(lw.edit:GetText() == orig, "Tippen wird zurückgesetzt (schreibgeschützt)")
+local hl0, fo0 = hl, focus
+lw.regenButton._scripts.OnClick(lw.regenButton)
+check(hl == hl0 + 1 and focus == fo0 + 1 and lw:IsShown(), "Neu erzeugen markiert wieder")
+lw.closeButton._scripts.OnClick(lw.closeButton) check(not lw:IsShown(), "Schließen-Button")
+check(UISpecialFrames[#UISpecialFrames] == "TheSpikeLogFrame" or (function() for _, n in ipairs(UISpecialFrames) do if n == "TheSpikeLogFrame" then return true end end end)(), "ESC schließt (UISpecialFrames)")
+CHAT = {} SlashCmdList.THESPIKE("log") check(lw:IsShown(), "/spike log öffnet")
+check(#CHAT == 0, "/spike log schreibt nichts in den Chat")
+-- Knopf im Hauptfenster (Blizzard und einfach)
+nw.ShowWindow()
+check(nw.GetWindow().logButton and nw.GetWindow().quietCheck, "Blizzard-Fenster: Debug-Log-Knopf + Schalter Ruhiger Modus")
+lw:Hide() nw.GetWindow().logButton._scripts.OnClick(nw.GetWindow().logButton) check(lw:IsShown(), "Knopf öffnet Log-Fenster")
+nw.SetStyle("flat")
+check(nw.Flat.Peek().logButton and nw.Flat.Peek().quietCheck, "einfaches Fenster: Debug-Log-Knopf + Schalter")
+
+-- Ruhiger Modus: Beruf öffnen = keine Chatzeile; Befehle antworten; Fehler = genau eine Zeile
+local nq = fresh()
+nq.frame._scripts.OnEvent(nq.frame, "PLAYER_ENTERING_WORLD")
+api.ready, api.linked, api.prof, api.ids = true, false, "Schneiderei", { 10, 11 }
+C_TradeSkillUI = { GetAllRecipeIDs = function() return api.ids end, GetRecipeInfo = function(id) return { name = "R" .. id, learned = true } end,
+  GetBaseProfessionInfo = function() return { professionName = "Schneiderei" } end, IsTradeSkillLinked = function() return false end, IsTradeSkillGuild = function() return false end }
+GetProfessions = function() return 1 end GetProfessionInfo = function() return "Schneiderei", 1, 5, 300 end
+nq.frame._scripts.OnEvent(nq.frame, "PLAYER_ENTERING_WORLD")
+CHAT = {}
+nq.frame._scripts.OnEvent(nq.frame, "TRADE_SKILL_SHOW") advance(1)
+check(nq.CountRecipes(nq.GetChar(false), "Schneiderei") == 2, "ruhig: Scan funktioniert")
+check(#CHAT == 0, "ruhig: Beruf öffnen = keine Chatzeile, waren " .. #CHAT)
+local inLog = false for _, e in ipairs(nq.logRing) do if e.text:find("Rezepte gespeichert") then inLog = true end end
+check(inLog, "ruhig: 'Rezepte gespeichert' steht im Log")
+SlashCmdList.THESPIKE("status") check(#CHAT > 0, "ruhig: /spike status antwortet weiter")
+CHAT = {} SlashCmdList.THESPIKE("debug") check(#CHAT > 3, "ruhig: /spike debug antwortet weiter")
+-- Fehler: genau eine Zeile pro Sitzung
+CHAT = {}
+nq.frame._scripts.OnEvent(nq.frame, "PLAYER_LEVEL_UP")
+nq.On("BOOM", function() error("kaputt1") end)
+nq.frame._scripts.OnEvent(nq.frame, "BOOM") nq.frame._scripts.OnEvent(nq.frame, "BOOM") nq.frame._scripts.OnEvent(nq.frame, "BOOM")
+check(#CHAT == 1 and CHAT[1]:find("/spike log"), "ruhig: Fehler = genau eine kurze Chatzeile, waren " .. #CHAT)
+local errInLog = false for _, e in ipairs(nq.logRing) do if e.level == "ERROR" and e.text:find("kaputt1") then errInLog = true end end
+check(errInLog, "Fehlerdetails stehen im Log")
+-- Schalter und Befehl
+CHAT = {} SlashCmdList.THESPIKE("ruhig aus")
+check(nq.Quiet() == false and nq.DB().quiet == false and #CHAT == 1, "/spike ruhig aus: eine Bestätigungszeile")
+api.ids = { 10, 11, 12 } CHAT = {} nq.frame._scripts.OnEvent(nq.frame, "TRADE_SKILL_CLOSE")
+nq.frame._scripts.OnEvent(nq.frame, "TRADE_SKILL_SHOW") advance(1)
+check(chatHas("Rezepte gespeichert"), "nicht ruhig: Chatzeile wie bisher")
+CHAT = {} SlashCmdList.THESPIKE("ruhig") check(nq.Quiet() == true and #CHAT == 1, "/spike ruhig schaltet um")
+local nold = fresh() nold.DB().quiet = nil nold.frame._scripts.OnEvent(nold.frame, "ADDON_LOADED", "TheSpike")
+check(nold.DB().quiet == true, "bestehende DB ohne Wert -> ruhig")
+nold.Print("x") nold.Notice("routine") check(#nold.logRing >= 1, "Notice schreibt ins Log")
+C_TradeSkillUI, GetProfessions, GetProfessionInfo = nil, nil, nil, nil
 
 print(string.format("%d Checks, %d Fehler", checks, fails))
 return fails

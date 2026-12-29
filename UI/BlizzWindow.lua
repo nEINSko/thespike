@@ -409,7 +409,22 @@ local function Build()
   sb:SetText(L.SYNC_BUTTON)
   sb:SetScript("OnClick", Guard(function() if ns.Sync then ns.Sync.SyncNow() end end))
   f.syncButton = sb
+  local qc = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+  qc:SetSize(22, 22)
+  qc:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -380, 28)
+  qc:SetScript("OnClick", Guard(function(self) ns.SetQuiet(self:GetChecked() and true or false) end))
+  local qcText = NewFont(f, "GameFontNormalSmall")
+  qcText:SetPoint("LEFT", qc, "RIGHT", 2, 0)
+  qcText:SetText(L.QUIET_CHECK)
+  f.quietCheck = qc
+  local lb = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  lb:SetSize(80, 18)
+  lb:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 6)
+  lb:SetText(L.LOG_BUTTON)
+  lb:SetScript("OnClick", Guard(function() ns.ShowLogWindow() end))
+  f.logButton = lb
   function f.RefreshSync()
+    f.quietCheck:SetChecked(ns.Quiet())
     f.syncText:SetText(UI.SyncStatusText())
     f.syncCheck:SetChecked(ns.Sync and ns.Sync.Enabled() or false)
   end

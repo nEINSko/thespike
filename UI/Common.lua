@@ -11,8 +11,7 @@ function UI.Guard(fn)
   return function(...)
     local ok, err = pcall(fn, ...)
     if not ok then
-      ns.lastError = tostring(err)
-      ns.Print("|cffff4444" .. string.format(L.UI_ERROR, tostring(err)) .. "|r")
+      ns.ErrorNotice(string.format(L.UI_ERROR, tostring(err)))
     end
   end
 end

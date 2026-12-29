@@ -3,11 +3,12 @@
 local _, ns = ...
 ns = ns or {}
 
+ns.scanByProf = {}
 local warned = {}
 local function WarnOnce(key, msg)
   if warned[key] then return end
   warned[key] = true
-  ns.Print("|cffffaa00Hinweis:|r " .. msg)
+  ns.Notice("|cffffaa00Hinweis:|r " .. msg, "WARN")
 end
 
 local function IsFunc(path) return type(ns.Resolve(path)) == "function" end
@@ -113,14 +114,19 @@ local function Store(profName, recipes, count, source)
   if count == 0 then
     -- Fenster evtl. noch nicht fertig geladen: vorhandene Daten nicht überschreiben.
     ns.lastScan = { prof = profName, count = 0, source = source, time = time(), note = "leer, ignoriert" }
+    ns.scanByProf[profName] = ns.lastScan
+    ns.Log("INFO", "Scan " .. profName .. ": 0 Rezepte (" .. source .. "), ignoriert")
     return
   end
   c.recipes[profName] = recipes
   c.updated = time()
   local changed = not ns.lastScan or ns.lastScan.prof ~= profName or ns.lastScan.count ~= count
   ns.lastScan = { prof = profName, count = count, source = source, time = time() }
+  ns.scanByProf[profName] = ns.lastScan
   if changed then
-    ns.Print(profName .. ": " .. count .. " Rezepte gespeichert (" .. source .. ").")
+    ns.Notice(profName .. ": " .. count .. " Rezepte gespeichert (" .. source .. ").")
+  else
+    ns.Log("INFO", "Scan " .. profName .. ": " .. count .. " Rezepte (" .. source .. "), unverändert")
   end
 end
 
@@ -288,7 +294,7 @@ end
 local function RunScan(trigger)
   local ok, res = pcall(ns.ScanTradeSkill, trigger)
   if not ok then
-    ns.lastError = tostring(res)
+    ns.ErrorNotice("Scan: " .. tostring(res))
     return
   end
   if res and res > 0 then win.gotData = true end

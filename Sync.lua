@@ -50,6 +50,7 @@ local function reject(reason)
   stats.rejected = stats.rejected + 1
   rejects[reason] = (rejects[reason] or 0) + 1
   Sync.lastReject = reason
+  if ns.Log then ns.Log("WARN", "Sync verworfen: " .. tostring(reason)) end
 end
 
 -- ---------------------------------------------------------------- Helfer
@@ -713,7 +714,7 @@ local function onRequest(sender, channel, text)
 end
 
 function Sync.Ingest(owner, stamp, sum, payload, sender)
-  if Sync.Checksum(payload) ~= sum then stats.badsum = stats.badsum + 1 reject("Prüfsumme") return false end
+  if Sync.Checksum(payload) ~= sum then stats.badsum = stats.badsum + 1 reject("Prüfsumme") ns.Log("ERROR", "Sync Prüfsumme falsch: Set " .. tostring(owner) .. " von " .. short(sender)) return false end
   local set, why = Sync.Parse(payload)
   if not set then reject("Parse: " .. tostring(why)) return false end
   if isOwn(owner) then reject("eigener Char") return false end
@@ -737,6 +738,7 @@ function Sync.Ingest(owner, stamp, sum, payload, sender)
     professions = set.professions, rids = set.rids, stamp = stamp, sum = sum, from = s, got = now(),
   }
   stats.sets = stats.sets + 1
+  ns.Log("INFO", "Sync Set gespeichert: " .. tostring(owner) .. " von " .. short(sender))
   st.lastExchange = now()
   st.uiAt = clock + 3
   return true
@@ -788,7 +790,7 @@ function Sync.OnMessage(prefix, text, channel, sender)
   if isSelf(sender) then stats.echo = stats.echo + 1 return end
   if not Sync.GuildName() then return reject("keine Gilde") end
   if channel == "WHISPER" and not isMember(sender) then return reject("Whisper von Nichtmitglied") end
-  if not allow(sender) then return reject("Rate-Limit") end
+  if not allow(sender) then ns.Log("WARN", "Sync Rate-Limit: " .. short(sender)) return reject("Rate-Limit") end
   if text:sub(2, 2) ~= ":" then return reject("Format") end
   local h = HANDLERS[text:sub(1, 1)]
   if not h then return end -- unbekannter Typ (neuere Version): still ignorieren
@@ -796,6 +798,7 @@ function Sync.OnMessage(prefix, text, channel, sender)
     local p = peer(sender)
     if p then p.viaGuild = true end
   end
+  ns.Log("INFO", "Sync " .. text:sub(1, 1) .. " von " .. short(sender) .. " (" .. channel .. ", " .. #text .. " Zeichen)")
   local ok, err = pcall(h, sender, channel, text)
   if not ok then Comm.NoteError("Sync: " .. tostring(err)) end
 end
@@ -878,6 +881,7 @@ function Sync.Start()
   if st.started or not Sync.Enabled() or not ns.loaded then return false end
   if not Sync.GuildName() then return false end
   st.started = true
+  ns.Log("INFO", "Sync gestartet, Gilde " .. tostring(Sync.GuildName()))
   Comm.Register()
   Sync.UpdateRoster(true)
   Comm.Later(Comm.Random(2, 10), function() Sync.Hello(false) end)
@@ -891,6 +895,7 @@ function Sync.SetEnabled(on)
   else
     st.want, st.wantBy, st.pending, st.partial = {}, {}, {}, {}
   end
+  ns.Log("INFO", "Sync " .. (on and "eingeschaltet" or "ausgeschaltet"))
   ns.Print(on and L.SYNC_ENABLED or L.SYNC_DISABLED)
   if ns.RefreshWindow then pcall(ns.RefreshWindow) end
 end

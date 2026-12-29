@@ -17,8 +17,7 @@ local function Guard(fn)
   return function(...)
     local ok, err = pcall(fn, ...)
     if not ok then
-      ns.lastError = tostring(err)
-      ns.Print("|cffff4444" .. string.format(L.UI_ERROR, tostring(err)) .. "|r")
+      ns.ErrorNotice(string.format(L.UI_ERROR, tostring(err)))
     end
   end
 end
@@ -519,8 +518,7 @@ local function Build()
 
     local ok, ui = pcall(def.build, panel)
     if not ok then
-      ns.lastError = tostring(ui)
-      ns.Print("|cffff4444" .. string.format(L.UI_ERROR, tostring(ui)) .. "|r")
+      ns.ErrorNotice(string.format(L.UI_ERROR, tostring(ui)))
       ui = {}
     end
     local entry = { key = def.key, label = def.label, button = b, panel = panel, ui = ui }
@@ -545,7 +543,22 @@ local function Build()
   scText:SetPoint("LEFT", sc, "RIGHT", 2, 0)
   scText:SetText(L.SYNC_CHECK)
   f.syncCheck = sc
+  local qc = SafeFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+  qc:SetSize(22, 22)
+  qc:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -380, 12)
+  qc:SetScript("OnClick", Guard(function(self) ns.SetQuiet(self:GetChecked() and true or false) end))
+  local qcText = NewFont(f, "GameFontNormalSmall")
+  qcText:SetPoint("LEFT", qc, "RIGHT", 2, 0)
+  qcText:SetText(L.QUIET_CHECK)
+  f.quietCheck = qc
+  local lb = SafeFrame("Button", nil, f, "UIPanelButtonTemplate")
+  lb:SetSize(80, 18)
+  lb:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 34)
+  if lb.SetText then lb:SetText(L.LOG_BUTTON) end
+  lb:SetScript("OnClick", Guard(function() ns.ShowLogWindow() end))
+  f.logButton = lb
   function f.RefreshSync()
+    f.quietCheck:SetChecked(ns.Quiet())
     f.syncText:SetText(ns.UI.SyncStatusText())
     f.syncCheck:SetChecked(ns.Sync and ns.Sync.Enabled() or false)
   end
@@ -570,8 +583,7 @@ function Flat.Get()
   local ok, err = pcall(Build)
   if not ok then
     win = nil
-    ns.lastError = tostring(err)
-    ns.Print("|cffff4444" .. string.format(L.WIN_ERROR, tostring(err)) .. "|r")
+    ns.ErrorNotice(string.format(L.WIN_ERROR, tostring(err)))
     return nil
   end
   return win

@@ -11,7 +11,12 @@ local warned = {}
 local function WarnOnce(key, msg)
   if warned[key] then return end
   warned[key] = true
-  ns.Print("|cffffaa33" .. msg .. "|r")
+  ns.Notice("|cffffaa33" .. msg .. "|r", "WARN")
+end
+local function FailOnce(key, msg)
+  if warned[key] then return end
+  warned[key] = true
+  ns.ErrorNotice(msg)
 end
 
 -- Gewählter Stil laut Einstellung (Standard: blizzard).
@@ -48,7 +53,7 @@ function ns.GetWindow()
     ns.blizzFailed = true
     ns.blizzError = tostring(err)
     ns.lastError = tostring(err)
-    WarnOnce("fail", string.format(L.STYLE_FALLBACK, tostring(err)))
+    FailOnce("fail", string.format(L.STYLE_FALLBACK, tostring(err)))
   end
   return ns.Flat.Get()
 end
@@ -65,7 +70,7 @@ function ns.ShowWindow(tabKey, search)
     ns.blizzFailed = true
     ns.blizzError = tostring(ok and err or res)
     ns.lastError = tostring(ok and err or res)
-    WarnOnce("fail", string.format(L.STYLE_FALLBACK, tostring(ok and err or res)))
+    FailOnce("fail", string.format(L.STYLE_FALLBACK, tostring(ok and err or res)))
     local bw = ns.Blizz.Peek()
     if bw and bw:IsShown() then bw:Hide() end
   end

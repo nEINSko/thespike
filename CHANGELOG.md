@@ -1,4 +1,9 @@
 # Changelog
+## 0.4.1
+- Neu: Ruhiger Modus (Standard): The Spike schreibt nichts mehr in den Chat. Routinemeldungen stehen im Debug-Log; bei einem Fehler erscheint höchstens eine Zeile pro Sitzung. Schalter im Fenster oder `/spike ruhig`.
+- Neu: Knopf „Debug-Log“ (und `/spike log`) zum einfachen Fehler melden: Fenster mit fertig markiertem Text, nur Strg+C und einfügen.
+- Neu: Protokoll-Ringpuffer (200 Einträge, nur Sitzung; die letzten 20 Fehler bleiben nach /reload erhalten).
+
 
 ## 0.4.0
 - Neu: Gildensync (Chars, Berufe, Rezepte) per Addon-Nachrichten GUILD/WHISPER, ohne Server.

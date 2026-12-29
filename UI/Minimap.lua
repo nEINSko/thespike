@@ -52,7 +52,7 @@ local function Create()
 
   b:SetScript("OnClick", function()
     local ok, err = pcall(ns.ToggleWindow)
-    if not ok then ns.Print("|cffff4444" .. string.format(L.UI_ERROR, tostring(err)) .. "|r") end
+    if not ok then ns.ErrorNotice(string.format(L.UI_ERROR, tostring(err))) end
   end)
   b:SetScript("OnDragStart", function(self)
     self.dragging = true
@@ -99,7 +99,6 @@ ns.On("PLAYER_ENTERING_WORLD", function()
   if not ns.loaded or button then return end
   local ok, err = pcall(Create)
   if not ok then
-    ns.lastError = tostring(err)
-    ns.Print("|cffff4444" .. string.format(L.UI_ERROR, tostring(err)) .. "|r")
+    ns.ErrorNotice(string.format(L.UI_ERROR, tostring(err)))
   end
 end)

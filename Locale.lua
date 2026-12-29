@@ -63,7 +63,19 @@ L.STYLE_FALLBACK   = "Blizzard-Fenster fehlgeschlagen, einfacher Stil wird genut
 L.STYLE_USAGE      = "Nutzung: /spike stil blizzard|einfach"
 L.RESET_WIN        = "Fensterposition und -größe zurückgesetzt."
 
-L.HELP             = "Befehle: /spike (Fenster) | status | chars | find <Rezept> | sync [an|aus|jetzt] | stil | minimap | debug"
+L.HELP             = "Befehle: /spike (Fenster) | status | chars | find <Rezept> | sync [an|aus|jetzt] | stil | minimap | debug | log | ruhig"
+
+-- Debug-Log und Ruhiger Modus (v0.4.1)
+L.LOG_BUTTON       = "Debug-Log"
+L.LOG_TITLE        = "The Spike Debug-Log"
+L.LOG_HINT         = "Strg+C zum Kopieren, dann hier im Chat einfügen."
+L.LOG_REGEN        = "Neu erzeugen"
+L.LOG_ERROR        = "Debug-Log konnte nicht erzeugt werden: %s"
+L.QUIET_CHECK      = "Ruhiger Modus"
+L.QUIET_ON         = "Ruhiger Modus an: keine Routinemeldungen im Chat (alles steht im Debug-Log, /spike log)."
+L.QUIET_OFF        = "Ruhiger Modus aus: Routinemeldungen erscheinen wieder im Chat."
+L.QUIET_USAGE      = "Nutzung: /spike ruhig [an|aus]"
+L.ERROR_ONCE       = "Es gab einen Fehler. /spike log öffnet das Protokoll."
 
 -- Gildensync (v0.4)
 L.SYNC_ENABLED     = "Gildensync eingeschaltet."

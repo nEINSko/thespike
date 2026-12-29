@@ -20,6 +20,44 @@ function ns.Print(msg)
   end
 end
 
+-- ---------------------------------------------------------------- Ruhiger Modus
+-- ns.Print = Antwort auf einen Befehl des Nutzers (immer Chat).
+-- ns.Notice = Routinemeldung: im Ruhigen Modus (Standard) nur ins Debug-Log, sonst auch in den Chat.
+-- ns.ReportError = Fehler: immer ins Log; im Ruhigen Modus höchstens EINE Chatzeile pro Sitzung.
+function ns.Quiet()
+  local db = ns.DB and ns.DB()
+  if type(db) ~= "table" or db.quiet == nil then return true end
+  return db.quiet ~= false
+end
+
+function ns.SetQuiet(on)
+  local db = ns.DB()
+  if db then db.quiet = on and true or false end
+  if ns.Log then ns.Log("INFO", "Ruhiger Modus " .. (on and "an" or "aus")) end
+  if ns.RefreshWindow then pcall(ns.RefreshWindow) end
+end
+
+function ns.Notice(text, level)
+  if ns.Log then ns.Log(level or "INFO", text) end
+  if not ns.Quiet() then ns.Print(text) end
+end
+
+local errorLineShown = false
+function ns.ReportError(text, printFull)
+  text = tostring(text)
+  ns.lastError = text
+  if ns.Log then ns.Log("ERROR", text) end
+  if ns.Quiet() then
+    if not errorLineShown then
+      errorLineShown = true
+      ns.Print((ns.L and ns.L.ERROR_ONCE) or "Es gab einen Fehler. /spike log öffnet das Protokoll.")
+    end
+  elseif printFull then
+    ns.Print("|cffff4444" .. text .. "|r")
+  end
+end
+function ns.ErrorNotice(text) ns.ReportError(text, true) end
+
 -- Löst "A.B.C" sicher in _G auf; gibt Wert oder nil zurück.
 function ns.Resolve(path)
   local cur = _G
@@ -134,8 +172,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
   for i = 1, #list do
     local ok, err = pcall(list[i], event, ...)
     if not ok then
-      ns.lastError = tostring(err)
-      ns.Print("|cffff4444Fehler in " .. event .. ":|r " .. tostring(err))
+      ns.ErrorNotice("Fehler in " .. event .. ": " .. tostring(err))
     end
   end
 end)
@@ -149,6 +186,7 @@ local function InitDB()
   end
   db.version = db.version or ns.DB_VERSION
   db.chars = db.chars or {}
+  if db.quiet == nil then db.quiet = true end -- Ruhiger Modus: Standard an
   if type(db.guild) ~= "table" then db.guild = {} end -- Gildensync (v0.4): fremde Daten getrennt von db.chars
   -- Migration: Keys mit leerem Realm ("-Name") auf Platzhalter-Realm umstellen.
   local fix = {}
@@ -166,7 +204,7 @@ ns.On("ADDON_LOADED", function(_, name)
   if name ~= ns.ADDON_NAME then return end
   InitDB()
   ns.loaded = true
-  ns.Print("v" .. ns.GetVersion() .. " geladen. /spike für Hilfe.")
+  ns.Notice("v" .. ns.GetVersion() .. " geladen. /spike für Hilfe.")
 end)
 
 -- ---------------------------------------------------------------- Char-Basisdaten + Berufe

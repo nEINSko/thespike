@@ -33,6 +33,7 @@ function Comm.Now() return clock end
 function Comm.NoteError(msg)
   msg = tostring(msg)
   Comm.lastError = msg
+  if ns.ReportError then ns.ReportError("Comm: " .. msg, false) end
   errors[#errors + 1] = { t = time and time() or 0, msg = msg }
   while #errors > 5 do table.remove(errors, 1) end
 end

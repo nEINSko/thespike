@@ -26,6 +26,8 @@ Daten liegen in `WTF/Account/<ACCOUNT>/SavedVariables/TheSpikeDB.lua` (account-w
 | `/spike` | Hauptfenster öffnen/schließen |
 | `/spike minimap` | Minimap-Button aus-/einblenden |
 | `/spike debug` | Clientversion und welche APIs vorhanden sind |
+| `/spike log` | öffnet das Debug-Log-Fenster (fertig markiert, Strg+C) |
+| `/spike ruhig [an|aus]` | Ruhiger Modus (Standard an): keine Routinezeilen im Chat |
 
 ## Bedienung (v0.4)
 - Fenster: `/spike` oder Linksklick auf den Minimap-Button. Verschiebbar (ziehen), Position wird gespeichert, ESC oder X schließt.
@@ -57,6 +59,14 @@ Optik (Rahmen, Schriftgrößen, Spaltenbreiten, abgeschnittene Texte), Scrollen/
    „<Beruf>: N Rezepte gespeichert (…)“. Dann `/spike status` und `/spike find <Teil eines Rezeptnamens>`.
 3. `/spike debug` ausführen und die Ausgabe (Zeilen „Vorhanden“/„Fehlt“) an den Entwickler schicken.
 4. Bei Warnung „Hinweis: …“: Text melden, plus die `/dump`-Ausgaben unten.
+## Fehler melden
+
+1. Im Fenster unten links auf **Debug-Log** klicken (oder `/spike log`).
+2. Der Text ist schon markiert: **Strg+C** drücken.
+3. Im Chat/Forum mit **Strg+V** einfügen und abschicken.
+
+Das Log enthält Version, Client, Chars, APIs, Scan- und Sync-Status und die letzten Ereignisse, keine Chatnachrichten anderer Spieler. Im Ruhigen Modus (Standard) schreibt The Spike sonst nichts in den Chat.
+
 5. `/reload` oder Ausloggen, danach `/spike chars`: Daten müssen erhalten bleiben.
 
 ### /dump-Befehle zum Prüfen der APIs
@@ -104,6 +114,7 @@ liefert der Client keinen Link, wird das Rezept übersprungen (`/spike debug` ze
 ## Aufbau
 - `Core.lua` – Namespace, DB-Init, Event-Dispatch (`ns.On`), Char-Basisdaten. Name an EINER Stelle: `ns.DISPLAY_NAME`/`ns.DB_GLOBAL`.
 - `Scan.lua` – Berufe- und Rezept-Scan (neue API, Classic-Fallback, Craft-API).
+- `Log.lua` – Ringpuffer und Debug-Bericht; `UI/LogWindow.lua` – Log-Fenster.
 - `UI/Slash.lua` – Slash-Befehle (`ns.Commands` erweiterbar).
 - `Locale.lua` – alle Texte (Deutsch) in `ns.L`.
 - `Data.lua` – Datenquelle `ns.GetAllChars()` (UI liest nur darüber; später auch fremde Chars), Indizes, Suche, `ns.Settings()`.

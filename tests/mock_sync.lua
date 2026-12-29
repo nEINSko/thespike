@@ -377,5 +377,7 @@ for _, rel in ipairs({ "Sync.lua", "Comm.lua" }) do
     rel .. ": kein loadstring/load/RunScript")
 end
 
+local routine = 0 for _, m in ipairs(CHAT) do if m:find("Hello") or m:find("Set empfangen") or m:find("Sync Rate") or m:find("Prüfsumme falsch") then routine = routine + 1 end end
+check(routine == 0, "ruhig: Sync-Austausch erzeugt keine Routine-Chatzeilen (" .. routine .. ")")
 print(string.format("Sync: %d Checks, %d Fehler", checks, fails))
 return fails
