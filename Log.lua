@@ -276,7 +276,9 @@ function ns.BuildReport()
     add("Letzter Austausch: " .. (st.lastExchange and Sync.FormatAge(st.lastExchange) or "nie")
       .. " | Hello gesendet: " .. tostring(st.helloSent == true))
     local names = {}
-    for name, p in pairs(st.peers) do names[#names + 1] = name .. "(v" .. S(p.ver) .. ",P" .. S(p.proto) .. ")" end
+    for name, p in pairs(st.peers) do
+      if not ns.IsSelfName(name) then names[#names + 1] = name .. "(v" .. S(p.ver) .. ",P" .. S(p.proto) .. ")" end
+    end
     table.sort(names)
     local shown = {}
     for i = 1, math.min(#names, 15) do shown[i] = names[i] end

@@ -352,6 +352,39 @@ B.ns.Sync.roster.count = savedRoster
 -- Online-Status aus dem Roster
 check(on(B, B.ns.Sync.IsOnline, "Anna") == true and on(B, B.ns.Sync.IsOnline, "Zed") == false, "Online-Status aus Roster")
 
+-- ---------------------------------------------------------------- Selbst-Erkennung (v0.5.1)
+local K = newClient("Klausi Combat", { isolated = true })
+fireEv(K, "PLAYER_ENTERING_WORLD")
+local function selfOf(sender) return on(K, K.ns.IsSelfName, sender) end
+check(selfOf("Klausi Combat") == true, "Selbst: Name mit Leerzeichen")
+check(selfOf("Klausi Combat-Forever") == true, "Selbst: mit Realm-Anhang")
+check(selfOf("Klausi  Combat") == true, "Selbst: Doppelleerzeichen")
+check(selfOf("klausi combat-Forever") == true, "Selbst: Kleinschreibung")
+check(selfOf("Anna Test") == false and selfOf("Anna") == false, "Fremder Spieler: kein Selbst")
+check(selfOf("") == false and selfOf(nil) == false, "leerer Name: kein Selbst")
+_G.UnitFullName = function() return "Zweitname", "Forever" end
+check(selfOf("Zweitname-Forever") == true, "Selbst: UnitFullName")
+_G.UnitFullName = nil
+local ech0 = K.ns.Sync.stats.echo
+inject(K, "GUILD", "Klausi Combat", "H:1:0.5.0")
+inject(K, "GUILD", "Klausi Combat-Forever", "H:1:0.5.0")
+inject(K, "WHISPER", "Klausi  Combat", "S:Forever-Anna:1700000000:deadbeef")
+check(on(K, K.ns.Sync.PeerCount) == 0, "Eigenes Echo: Peers 0")
+check(K.ns.Sync.stats.echo == ech0 + 3, "Eigenes Echo wird gezählt (3)")
+inject(K, "GUILD", "Anna-Forever", "H:1:0.5.0")
+K.ns.Sync.state.peers["Klausi Combat"] = { ver = "0.4.3", proto = 1 }
+check(on(K, K.ns.Sync.PeerCount) == 1, "PeerCount zählt nur Fremde (Anna)")
+check(on(K, K.ns.Sync.PurgeSelfPeers) == 1 and K.ns.Sync.state.peers["Klausi Combat"] == nil, "Selbst-Peer entfernt")
+local dbg = table.concat(on(K, K.ns.Sync.DebugLines), "\n")
+check(dbg:find("Peers: 1", 1, true) ~= nil, "Debug: Peers 1")
+local r1, why = on(K, K.ns.Comm.Send, "WHISPER", "Klausi Combat-Forever", "H:1:0.5.0:r", "NORMAL")
+local r2 = on(K, K.ns.Comm.Send, "WHISPER", "Klausi Combat", "H:1:0.5.0:r", "NORMAL")
+check(r1 == false and why == "Selbst" and r2 == false, "Selbstflüstern abgelehnt")
+check(on(K, K.ns.Comm.QueueLength) == 0, "Selbstflüstern: nichts in der Queue")
+check(on(K, K.ns.Comm.Send, "WHISPER", "Anna-Forever", "H:1:0.5.0:r", "NORMAL") == true, "Flüstern an Fremde geht")
+local nlog = 0 for _, e in ipairs(K.ns.logRing) do if e.text:find("Selbst%-Erkennung") then nlog = nlog + 1 end end
+check(nlog >= 1 and nlog <= 3, "Selbst-Erkennung im Log, max. 3 Zeilen (" .. nlog .. ")")
+
 -- ---------------------------------------------------------------- Throttling ohne ChatThrottleLib
 local T = newClient("Tom", { noCtl = true, isolated = true })
 fireEv(T, "PLAYER_ENTERING_WORLD")

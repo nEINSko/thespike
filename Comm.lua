@@ -79,6 +79,68 @@ function Comm.QueueLength()
   return n
 end
 
+-- ---------------------------------------------------------------- Selbst-Erkennung
+-- Vereinheitlicht einen Charnamen: ohne "-Realm", ohne Leerzeichen/Satzzeichen (auch Unicode-Leerzeichen),
+-- ASCII-Kleinschreibung. Beide Seiten eines Vergleichs gehen durch dieselbe Funktion.
+local UNI_SPACES = {
+  "\194\160", "\225\154\128", "\226\128[\128-\138]", "\226\128[\168\169\175]", "\226\129\159",
+  "\227\128\128", "\239\187\191", "\226\128[\139-\141]",
+}
+function ns.NormName(n)
+  if n == nil then return "" end
+  local s = tostring(n)
+  s = s:match("^([^%-]*)") or s
+  for _, pat in ipairs(UNI_SPACES) do s = s:gsub(pat, "") end
+  s = s:gsub("[%s%p%c]", "")
+  return (s:lower())
+end
+
+local selfLogged = 0
+local function ownNames()
+  local out, raw = {}, {}
+  local function add(v)
+    if type(v) == "string" and v ~= "" then
+      raw[#raw + 1] = v
+      local k = ns.NormName(v)
+      if k ~= "" then out[k] = true end
+    end
+  end
+  if type(UnitName) == "function" then add((UnitName("player"))) end
+  if type(UnitFullName) == "function" then
+    local ok, n, r = pcall(UnitFullName, "player")
+    if ok then add(n) if n and r and r ~= "" then add(n .. "-" .. r) end end
+  end
+  if type(GetUnitName) == "function" then
+    local ok, n = pcall(GetUnitName, "player", true)
+    if ok then add(n) end
+  end
+  local db = ns.DB and ns.DB()
+  if type(db) == "table" and type(db.chars) == "table" then
+    for key in pairs(db.chars) do
+      local nm = ns.SplitKey and ns.SplitKey(key) or tostring(key)
+      add(nm)
+    end
+  end
+  return out, raw
+end
+
+-- true, wenn der Name (mit/ohne Realm, Leerzeichen etc.) einer der eigenen Chars ist.
+function ns.IsSelfName(name)
+  if type(name) ~= "string" or name == "" then return false end
+  local mine, raw = ownNames()
+  local k = ns.NormName(name)
+  local hit = k ~= "" and mine[k] == true
+  if selfLogged < 3 and type(UnitName) == "function" then
+    local me = UnitName("player")
+    if type(me) == "string" and me ~= name and ns.Log and hit then
+      selfLogged = selfLogged + 1
+      ns.Log("WARN", "Selbst-Erkennung: sender='" .. name .. "' me='" .. me .. "' (norm: '" .. k .. "' / '"
+        .. ns.NormName(me) .. "', Treffer: " .. tostring(hit) .. ")")
+    end
+  end
+  return hit
+end
+
 -- Reiht eine Nachricht ein. chan = "GUILD" | "WHISPER" (target nur bei WHISPER), prio = ALERT|NORMAL|BULK.
 function Comm.Send(chan, target, text, prio)
   if chan ~= "GUILD" and chan ~= "WHISPER" then return false, "Kanal" end
@@ -88,6 +150,10 @@ function Comm.Send(chan, target, text, prio)
     return false, "Länge"
   end
   if chan == "WHISPER" and (type(target) ~= "string" or target == "") then return false, "Ziel" end
+  if chan == "WHISPER" and ns.IsSelfName(target) then
+    stats.selfWhisper = (stats.selfWhisper or 0) + 1
+    return false, "Selbst"
+  end
   if chan == "GUILD" and IsInGuild and not IsInGuild() then return false, "keine Gilde" end
   if not Comm.registered and not Comm.Register() then
     stats.dropped = stats.dropped + 1

@@ -143,6 +143,7 @@ function ns.ScanProfessions()
   ns.missTrack = ns.missTrack or {}
   for k in pairs(ns.missTrack) do if haveKey[k] then ns.missTrack[k] = nil end end
   local missing, order = {}, {}
+  local scanKeep, carriedScan = {}, {}
   local function Miss(k)
     if not missing[k] then missing[k] = { recipeKeys = {} } order[#order + 1] = k end
     return missing[k]
@@ -150,12 +151,15 @@ function ns.ScanProfessions()
   for _, p in ipairs(oldProfs) do
     if type(p.name) == "string" then
       local k = MatchKey(p.name)
-      if not haveKey[k] then local m = Miss(k) m.prof = m.prof or p m.name = m.name or p.name end
+      if p.fromScan and not haveKey[k] then
+        scanKeep[k] = true
+        carriedScan[#carriedScan + 1] = p -- aus dem Rezeptscan ergänzt: bleibt, bis die API ihn selbst liefert
+      elseif not haveKey[k] then local m = Miss(k) m.prof = m.prof or p m.name = m.name or p.name end
     end
   end
   for rk in pairs(c.recipes) do
     local k = type(rk) == "string" and MatchKey(rk)
-    if k and not haveKey[k] and c.profHistory[k] then
+    if k and not haveKey[k] and not scanKeep[k] and c.profHistory[k] then
       local m = Miss(k) m.name = m.name or rk
       m.recipeKeys[#m.recipeKeys + 1] = rk
     end
@@ -185,6 +189,7 @@ function ns.ScanProfessions()
     end
   end
   for _, p in ipairs(carried) do list[#list + 1] = p end
+  for _, p in ipairs(carriedScan) do list[#list + 1] = p end
   c.professions = list
   c.updated = time()
   return true
@@ -525,11 +530,38 @@ local function ScanCraft()
   return recipes, count
 end
 
+local warnedProf = {}
+-- Beruf aus dem Rezeptscan in die Berufsliste aufnehmen, wenn GetProfessions ihn nicht liefert.
+local function AddScannedProf(name, info)
+  local c = ns.GetChar(true)
+  if not c then return end
+  if type(c.professions) ~= "table" then c.professions = {} end
+  local key = MatchKey(name)
+  for _, p in ipairs(c.professions) do
+    if type(p.name) == "string" and MatchKey(p.name) == key then return end
+  end
+  local skill, max, line = 0, 0, nil
+  if type(info) == "table" then
+    skill = tonumber(info.skillLevel) or 0
+    max = tonumber(info.maxSkillLevel) or 0
+    line = tonumber(info.professionID or info.skillLineID)
+  end
+  c.professions[#c.professions + 1] = { name = name, skill = skill, max = max, skillLine = line, fromScan = true }
+  c.updated = time()
+end
+
 -- Berufsname auf den Namen aus der Berufsliste abbilden (Unterkategorien, Schreibweise, Synonyme,
--- sonst per Skill-Line-ID). Unbekanntes bleibt unverändert (und wird im Log gewarnt, nie gelöscht).
+-- sonst per Skill-Line-ID). Unbekanntes wird (einmal je Beruf und Sitzung gewarnt) selbst als Beruf ergänzt, nie gelöscht.
 local function CanonicalProf(name, info)
   local c = ns.GetChar(false)
-  if not c or type(c.professions) ~= "table" or #c.professions == 0 then return name end
+  if not c or type(c.professions) ~= "table" or #c.professions == 0 then
+    if not warnedProf[name] then
+      warnedProf[name] = true
+      ns.Log("WARN", "Berufsname '" .. name .. "' nicht in der Berufsliste gefunden, ergänze aus dem Scan")
+    end
+    pcall(AddScannedProf, name, info)
+    return name
+  end
   local low = name:lower()
   for _, p in ipairs(c.professions) do
     if p.name == name then return name end
@@ -554,7 +586,11 @@ local function CanonicalProf(name, info)
   for _, p in ipairs(c.professions) do
     if type(p.name) == "string" and #p.name >= 4 and low:find(p.name:lower(), 1, true) then return p.name end
   end
-  ns.Log("WARN", "Berufsname '" .. name .. "' nicht in der Berufsliste gefunden, speichere unverändert")
+  if not warnedProf[name] then
+    warnedProf[name] = true
+    ns.Log("WARN", "Berufsname '" .. name .. "' nicht in der Berufsliste gefunden, ergänze aus dem Scan")
+  end
+  pcall(AddScannedProf, name, info)
   return name
 end
 ns.CanonicalProf = CanonicalProf

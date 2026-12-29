@@ -592,6 +592,30 @@ local inLog = false for _, e in ipairs(nq.logRing) do if e.text:find("Rezepte ge
 check(inLog, "ruhig: 'Rezepte gespeichert' steht im Log")
 SlashCmdList.THESPIKE("status") check(#CHAT > 0, "ruhig: /spike status antwortet weiter")
 CHAT = {} SlashCmdList.THESPIKE("debug") check(#CHAT > 3, "ruhig: /spike debug antwortet weiter")
+-- v0.5.1: Beruf fehlt in GetProfessions -> aus dem Rezeptscan ergänzt, Warnung nur einmal
+do
+  local np = fresh()
+  np.frame._scripts.OnEvent(np.frame, "PLAYER_ENTERING_WORLD")
+  api.ready, api.linked, api.prof, api.ids = true, false, "Erste Hilfe", { 20, 21, 22 }
+  C_TradeSkillUI = { GetAllRecipeIDs = function() return api.ids end, GetRecipeInfo = function(id) return { name = "R" .. id, learned = true } end,
+    GetBaseProfessionInfo = function() return { professionName = "Erste Hilfe", skillLevel = 150, maxSkillLevel = 300 } end,
+    IsTradeSkillLinked = function() return false end, IsTradeSkillGuild = function() return false end }
+  GetProfessions = function() return 1 end GetProfessionInfo = function() return "Schneiderei", 1, 5, 300 end
+  np.frame._scripts.OnEvent(np.frame, "PLAYER_ENTERING_WORLD")
+  np.frame._scripts.OnEvent(np.frame, "TRADE_SKILL_SHOW") advance(1)
+  np.frame._scripts.OnEvent(np.frame, "TRADE_SKILL_CLOSE")
+  np.frame._scripts.OnEvent(np.frame, "TRADE_SKILL_SHOW") advance(1)
+  local c = np.GetChar(false)
+  local found
+  for _, p in ipairs(c.professions) do if p.name == "Erste Hilfe" then found = p end end
+  check(found and found.skill == 150 and found.max == 300, "Beruf aus Rezeptscan in c.professions ergänzt (Skill 150/300)")
+  check(np.CountRecipes(c, "Erste Hilfe") == 3, "Rezepte des ergänzten Berufs gespeichert")
+  local warns = 0 for _, e in ipairs(np.logRing) do if e.text:find("Erste Hilfe' nicht in der Berufsliste", 1, true) then warns = warns + 1 end end
+  check(warns == 1, "Warnung nur einmal je Beruf und Sitzung, waren " .. warns)
+  np.ScanProfessions() np.ScanProfessions() np.ScanProfessions() advance(6) np.ScanProfessions()
+  local still for _, p in ipairs(np.GetChar(false).professions) do if p.name == "Erste Hilfe" then still = true end end
+  check(still and np.CountRecipes(np.GetChar(false), "Erste Hilfe") == 3, "ergänzter Beruf bleibt nach erneutem Berufe-Scan")
+end
 -- Fehler: genau eine Zeile pro Sitzung
 CHAT = {}
 nq.frame._scripts.OnEvent(nq.frame, "PLAYER_LEVEL_UP")

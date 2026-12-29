@@ -525,6 +525,7 @@ end
 
 -- ---------------------------------------------------------------- Peers
 local function peer(sender)
+  if ns.IsSelfName(sender) then return nil end
   local s = short(sender)
   local p = st.peers[s]
   if not p then
@@ -536,9 +537,21 @@ local function peer(sender)
   return p
 end
 
+-- Eigene Chars sind nie Peers (auch alte Einträge aus früheren Versionen nicht).
+function Sync.PurgeSelfPeers()
+  local n = 0
+  for name in pairs(st.peers) do
+    if ns.IsSelfName(name) then st.peers[name] = nil n = n + 1 end
+  end
+  if n > 0 and ns.Log then ns.Log("INFO", "Selbst-Peers entfernt: " .. n) end
+  return n
+end
+
 function Sync.PeerCount()
   local n = 0
-  for _ in pairs(st.peers) do n = n + 1 end
+  for name in pairs(st.peers) do
+    if not ns.IsSelfName(name) then n = n + 1 end
+  end
   return n
 end
 
@@ -557,8 +570,7 @@ local function allow(sender)
 end
 
 local function isSelf(sender)
-  local me = UnitName and UnitName("player")
-  return type(me) == "string" and short(sender) == me
+  return ns.IsSelfName(sender)
 end
 
 -- ---------------------------------------------------------------- Senden
@@ -882,6 +894,7 @@ function Sync.Start()
   if st.started or not Sync.Enabled() or not ns.loaded then return false end
   if not Sync.GuildName() then return false end
   st.started = true
+  Sync.PurgeSelfPeers()
   ns.Log("INFO", "Sync gestartet, Gilde " .. tostring(Sync.GuildName()))
   Comm.Register()
   Sync.UpdateRoster(true)

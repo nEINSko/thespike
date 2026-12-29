@@ -1,5 +1,9 @@
 # Patchnotes
 
+## 0.5.1 (29.12.2026)
+- Behoben: Dein eigener Char wurde als anderer Spieler gezählt.
+- Berufe wie Erste Hilfe und Kochkunst erscheinen jetzt immer in der Liste.
+
 ## 0.5.0 (29.12.2026)
 - Neu: Im Rezepte-Tab siehst du, wer ein Rezept kann, und kannst anfragen.
 - Neu: Schalter "Nur Lücken" zeigt Rezepte, die kaum jemand in der Gilde kann.
