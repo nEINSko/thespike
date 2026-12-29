@@ -54,7 +54,11 @@ local function reject(reason)
 end
 
 -- ---------------------------------------------------------------- Helfer
-local function short(n) return (tostring(n or ""):match("^([^%-]+)")) or "" end
+-- Cut am "-" (Realm); Leerzeichen im Charnamen ("Klausi Combat") bleiben, mehrfache werden zu einem.
+local function short(n)
+  local s = (tostring(n or ""):match("^([^%-]+)")) or ""
+  return (s:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
+end
 
 local function split(s, sep)
   local out, pos = {}, 1
@@ -104,9 +108,13 @@ local function okText(s, maxlen, allowEmpty)
   return not s:find("[%c|:,;]")
 end
 
+-- Owner = "Realm-Charname"; der Charname darf EIN Leerzeichen zwischen Teilen enthalten ("Klausi Combat"),
+-- nie führend/folgend/doppelt, max. 40 Zeichen. Protokoll-Trenner (: , | Steuerzeichen) bleiben verboten.
 local function validOwner(k)
-  return type(k) == "string" and #k >= 3 and #k <= 64
-    and not k:find("[%c|%^~:,;]") and k:match("^.+%-[^%-]+$") ~= nil
+  if not (type(k) == "string" and #k >= 3 and #k <= 64) or k:find("[%c|%^~:,;\t]") then return false end
+  local name = k:match("^.+%-([^%-]+)$")
+  if not name or #name > 40 then return false end
+  return not (name:find("  ", 1, true) or name:find("^ ") or name:find(" $"))
 end
 
 local DIG = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -187,25 +195,53 @@ function Sync.UpdateRoster(request)
   local ok, n = pcall(num)
   if not ok or type(n) ~= "number" or Comm.Secret(n) then return end
   roster.built = clock
-  local names, count = {}, 0
+  local names, firsts, count = {}, {}, 0
   for i = 1, math.min(n, 2000) do
     local ok2, full, _, _, _, _, _, _, _, online = pcall(info, i)
     if ok2 and type(full) == "string" and not Comm.Secret(full) then
-      names[short(full)] = online and true or false
+      local sn = short(full)
+      names[sn] = online and true or false
+      local ft = sn:match("^(%S+)")
+      if ft then
+        local f = firsts[ft]
+        if not f then f = { n = 0 } firsts[ft] = f end
+        f.n = f.n + 1
+        f.online = online and true or false
+      end
       count = count + 1
     end
   end
-  roster.names, roster.count, roster.at = names, count, clock
+  roster.names, roster.firsts, roster.count, roster.at = names, firsts, count, clock
 end
 
+local rosterReliable
 function Sync.IsOnline(name)
-  return roster.names[short(name)] == true
+  return Sync.OnlineState(name) == true
 end
 
-local function rosterReliable()
+local function rosterReliableImpl()
   return roster.count > 0 and roster.at ~= nil and Comm.Now() - roster.at < 900
 end
+rosterReliable = rosterReliableImpl
 function Sync.RosterReliable() return rosterReliable() end
+
+-- Online-Zustand: true / false / nil (nil = unbekannt, nie "offline" behaupten ohne sichere Zuordnung).
+-- Erst voller Name; ohne Leerzeichen zusätzlich Vorname-Treffer, aber nur bei genau EINEM Roster-Eintrag.
+function Sync.OnlineState(name)
+  local s = short(name)
+  if s == "" then return nil end
+  local v = roster.names[s]
+  if v ~= nil then return v end
+  if not rosterReliable() then return nil end
+  if not s:find(" ", 1, true) then
+    local f = roster.firsts and roster.firsts[s]
+    if f then
+      if f.n == 1 then return f.online end
+      return nil
+    end
+  end
+  return false
+end
 
 local function isMember(sender)
   local s = short(sender)

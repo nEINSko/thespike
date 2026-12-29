@@ -105,7 +105,13 @@ local function ownNames()
       if k ~= "" then out[k] = true end
     end
   end
-  if type(UnitName) == "function" then add((UnitName("player"))) end
+  local fullKnown = false
+  if ns.OwnName then
+    local nm, known = ns.OwnName()
+    if known and nm then add(nm) fullKnown = true end
+  end
+  -- Nur Vorname bekannt: Vorname als Selbst werten; sonst NICHT (sonst wäre jeder "Klausi ..." Selbst).
+  if not fullKnown and type(UnitName) == "function" then add((UnitName("player"))) end
   if type(UnitFullName) == "function" then
     local ok, n, r = pcall(UnitFullName, "player")
     if ok then add(n) if n and r and r ~= "" then add(n .. "-" .. r) end end
@@ -116,9 +122,11 @@ local function ownNames()
   end
   local db = ns.DB and ns.DB()
   if type(db) == "table" and type(db.chars) == "table" then
-    for key in pairs(db.chars) do
-      local nm = ns.SplitKey and ns.SplitKey(key) or tostring(key)
-      add(nm)
+    for key, c in pairs(db.chars) do
+      if not (type(c) == "table" and c.legacy) then
+        local nm = ns.SplitKey and ns.SplitKey(key) or tostring(key)
+        add(nm)
+      end
     end
   end
   return out, raw

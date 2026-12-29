@@ -190,7 +190,7 @@ function UI.GapRows(list)
     local names = {}
     for _, ch in ipairs(g.chars) do names[#names + 1] = UI.CharName(ch.entry, (ns.SplitKey(ch.entry.key))) end
     local col = n == 0 and "|cffff4444" or "|cffffd100"
-    local txt = col .. string.format(L.GAPS_CAN, n) .. "|r" .. (#names > 0 and ("  " .. table.concat(names, ", ")) or "")
+    local txt = col .. (n == 0 and L.GAPS_CAN_0 or n == 1 and L.GAPS_CAN_1 or string.format(L.GAPS_CAN, n)) .. "|r" .. (#names > 0 and ("  " .. table.concat(names, ", ")) or "")
     rows[#rows + 1] = { payload = g, recipe = g, icon = icons[g.prof] and { file = icons[g.prof] } or nil,
       cols = { g.name, g.prof, txt } }
   end
@@ -279,8 +279,7 @@ function UI.AttachRecipeExtras(tab, panel, detail, place)
     b:SetScript("OnEnter", function(self)
       if GameTooltip and self.crafter then
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:ClearLines()
-        GameTooltip:AddLine(L.ASK_TIP, 1, 1, 1)
+        GameTooltip:SetText(self.offlineName and string.format(L.ASK_TIP_OFFLINE, self.offlineName) or L.ASK_TIP, 1, 1, 1, 1, true)
         GameTooltip:Show()
       end
     end)
@@ -304,6 +303,16 @@ function UI.AttachRecipeExtras(tab, panel, detail, place)
   cbText:SetText(L.GAPS_CHECK)
   place(cb, tab.note)
   tab.gapCheck = cb
+  cb:SetScript("OnEnter", function(self)
+    if GameTooltip then
+      pcall(function()
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.GAPS_TIP, 1, 1, 1, 1, true)
+        GameTooltip:Show()
+      end)
+    end
+  end)
+  cb:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
   cb:SetScript("OnClick", UI.Guard(function(self)
     tab.gaps = self:GetChecked() and true or false
     tab.Refresh()
@@ -319,10 +328,11 @@ function UI.SetAskButtons(tab, g, crafters)
     if c then
       local label
       if c.isSelf then label = L.ASK_SELF .. ": " .. c.name
-      elseif c.online == false then label = c.name .. " (" .. L.ASK_OFFLINE .. ")"
+      elseif c.online == false then label = L.ASK_OFFLINE_BTN
       else label = L.ASK .. ": " .. c.name end
       b:SetText(label)
-      if b.SetEnabled then b:SetEnabled(not c.isSelf) end
+      b.offlineName = c.online == false and not c.isSelf and c.name or nil
+      if b.SetEnabled then b:SetEnabled(not c.isSelf and c.online ~= false) end
       b:Show()
     else
       b:Hide()

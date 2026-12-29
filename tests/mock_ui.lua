@@ -961,7 +961,67 @@ do
   issecretvalue = nil
   setSrcText("fn")
 
-  -- B) Katalog-Limit
+  -- v0.5.3 B) Kategorien + Felder + Link-Messung
+  INFO[10].alternateVerb, INFO[10].isDummyRecipe, INFO[10].previousRecipeID = "Herstellen", false, 9
+  INFO[12].isDummyRecipe = false
+  C_TradeSkillUI.GetCategoryInfo = function(cid)
+    if cid == 5 then return { name = "Mäntel", parentCategoryID = 1 } end
+    if cid == 6 then return { name = "Hosen", parentCategoryID = 1 } end
+  end
+  local nk = fresh()
+  nk.frame._scripts.OnEvent(nk.frame, "PLAYER_ENTERING_WORLD")
+  nk.frame._scripts.OnEvent(nk.frame, "TRADE_SKILL_SHOW") adv(0.3)
+  local kl = table.concat(nk.SourceLines(), "\n")
+  check(kl:find("Kategorien Schneiderei:", 1, true), "Kategorien-Abschnitt vorhanden")
+  check(kl:find("Kat Mäntel (ID 5, Eltern 1): 1 gelernt / 1 ungelernt, z. B. R10, R12", 1, true), "Kategorie mit Name/ID/Eltern/Zahlen: " .. kl)
+  check(kl:find("Kat Hosen (ID 6, Eltern 1): 0 gelernt / 1 ungelernt", 1, true), "zweite Kategorie")
+  check(kl:find("Kat ? (ID nil, Eltern nil): 1 gelernt / 1 ungelernt", 1, true), "Rezepte ohne categoryID gesammelt")
+  check(nk.DB().catNames and nk.DB().catNames[5] and nk.DB().catNames[5].name == "Mäntel" and nk.DB().catNames[5].parent == 1, "db.catNames gecacht")
+  check(nk.DB().catalog.Schneiderei[10].cat == 5, "Katalog befüllt cat")
+  check(kl:find("Felder Schneiderei: ", 1, true) and kl:find("alternateVerb=1/5", 1, true) and kl:find("isDummyRecipe=2/5", 1, true)
+    and kl:find("name=5/5", 1, true) and not kl:find("previousRecipeID=2", 1, true), "Felder-Zeile: nicht-nil/Anzahl")
+  check(kl:find("Rezept-Link Schneiderei: gelernt R10 = ja:", 1, true) and kl:find("ungelernt R12 = ja:", 1, true), "Rezept-Link geprüft (gelernt/ungelernt)")
+  check(nk.BuildReport():find("Kategorien Schneiderei:", 1, true), "Debug-Log enthält Kategorien-Abschnitt")
+  -- fehlende API: kein Absturz
+  C_TradeSkillUI.GetCategoryInfo = nil
+  C_TradeSkillUI.GetRecipeLink = nil
+  local nk2 = fresh()
+  nk2.frame._scripts.OnEvent(nk2.frame, "PLAYER_ENTERING_WORLD")
+  nk2.frame._scripts.OnEvent(nk2.frame, "TRADE_SKILL_SHOW") adv(0.3)
+  local kl2 = table.concat(nk2.SourceLines(), "\n")
+  check(kl2:find("GetCategoryInfo nicht verfügbar", 1, true) and kl2:find("GetRecipeLink fehlt", 1, true), "ohne GetCategoryInfo/GetRecipeLink: Hinweis statt Absturz")
+  C_TradeSkillUI.GetRecipeLink = function(id) return "|cff71d5ff|Hspell:" .. id .. "|h[R" .. id .. "]|h|r" end
+  C_TradeSkillUI.GetCategoryInfo = function() error("kaputt") end
+  local nk3 = fresh()
+  nk3.frame._scripts.OnEvent(nk3.frame, "PLAYER_ENTERING_WORLD")
+  nk3.frame._scripts.OnEvent(nk3.frame, "TRADE_SKILL_SHOW") adv(0.3)
+  check(nk3.srcStats.Schneiderei ~= nil, "GetCategoryInfo wirft Fehler: Messung trotzdem da")
+  C_TradeSkillUI.GetCategoryInfo = nil
+
+  -- v0.5.3 C) Wiederholte Scans bei unverändertem Bestand: gleiche Tabellen, kein Neuaufbau
+  local nc = fresh()
+  nc.frame._scripts.OnEvent(nc.frame, "PLAYER_ENTERING_WORLD")
+  nc.frame._scripts.OnEvent(nc.frame, "TRADE_SKILL_SHOW") adv(0.3)
+  local catT = nc.DB().catalog.Schneiderei
+  local e10 = catT[10]
+  local recT = nc.GetChar(false).recipes.Schneiderei
+  local statT = nc.srcStats.Schneiderei
+  local skipped0 = nc.catalogSkipped or 0
+  for i = 1, 16 do nc.ScanTradeSkill("test" .. i) end
+  check(nc.DB().catalog.Schneiderei == catT and catT[10] == e10, "16 Scans: Katalog-Tabellen identisch")
+  check(nc.GetChar(false).recipes.Schneiderei == recT, "16 Scans: Rezepttabelle identisch (nicht neu angelegt)")
+  check(nc.srcStats.Schneiderei == statT, "16 Scans: Messung nicht neu gebaut")
+  check((nc.catalogSkipped or 0) - skipped0 == 16, "16 Scans: Katalog übersprungen, ist " .. tostring((nc.catalogSkipped or 0) - skipped0))
+  local seq0 = nc.DB().catalogSeq
+  nc.ScanTradeSkill("nochmal")
+  check(nc.DB().catalogSeq == seq0, "catalogSeq unverändert")
+  -- geänderter Bestand wird erkannt
+  A.ids = { 10, 11, 12, 13, 14, 15 } INFO[15] = { name = "R15", learned = true }
+  nc.ScanTradeSkill("neu")
+  check(nc.DB().catalog.Schneiderei[15] and nc.CountRecipes(nc.GetChar(false), "Schneiderei") == 3, "neues Rezept wird erkannt")
+  A.ids = { 10, 11, 12, 13, 14 } INFO[15] = nil
+  nc.ScanTradeSkill("zurück")
+  INFO[10].alternateVerb, INFO[10].isDummyRecipe, INFO[10].previousRecipeID, INFO[12].isDummyRecipe = nil, nil, nil, nil
   n.CatalogTrim(3)
   check(n.CatalogCount() == 3, "Katalog-Limit 3 greift, ist " .. n.CatalogCount())
   local c2 = n.DB().catalog.Schneiderei
@@ -981,6 +1041,7 @@ do
     return { guildEntry("Anna", 50, { 12, 13 }, 3600), guildEntry("Berta", 300, { 10, 13 }, 7200), guildEntry("Carl", 200, { 13 }, 60) }
   end
   n.Sync.IsOnline = function(name) return name == "Anna" or name == "Carl" end
+  n.Sync.OnlineState = function(name) return name == "Anna" or name == "Carl" end
   n.Sync.RosterReliable = function() return true end
   local idx = n.BuildRecipeIndex()
   local g13
@@ -1036,8 +1097,8 @@ do
   rt.edit:SetText("")
   rt.gapCheck:SetChecked(true) rt.gapCheck._scripts.OnClick(rt.gapCheck)
   check(rt.gaps and #rt.list.data == 3 and rt.note:IsShown(), "Blizzard: Nur Lücken zeigt 3 + Hinweis")
-  check(rt.list.data[1].cols[3]:find("kann: 0 Chars", 1, true) and rt.list.data[1].cols[3]:find("ff4444", 1, true), "Lücke 0 rot")
-  check(rt.list.data[2].cols[3]:find("kann: 1 Chars", 1, true) and rt.list.data[2].cols[3]:find("ffd100", 1, true), "Lücke 1 gelb")
+  check(rt.list.data[1].cols[3]:find("Niemand kann es", 1, true) and rt.list.data[1].cols[3]:find("ff4444", 1, true), "Lücke 0 rot")
+  check(rt.list.data[2].cols[3]:find("1 Char kann es", 1, true) and rt.list.data[2].cols[3]:find("ffd100", 1, true), "Lücke 1 gelb")
   check(rt.note._text:find("im Berufsfenster gesehen", 1, true), "ehrlicher Hinweis")
   rt.gapCheck:SetChecked(false) rt.gapCheck._scripts.OnClick(rt.gapCheck)
   check(not rt.gaps and not rt.note:IsShown(), "Schalter aus: normale Liste")

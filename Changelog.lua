@@ -4,6 +4,12 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.5.3", date = "29.12.2026", items = {
+    "Behoben: Chars mit gleichem Vornamen werden nicht mehr vermischt.",
+    "Behoben: Mitglieder wurden fälschlich als offline angezeigt.",
+    "Rezepte-Tab: verständlichere Texte und Hilfe.",
+    "Weniger Speicherverbrauch beim Öffnen von Berufen.",
+  } },
   { version = "0.5.2", date = "29.12.2026", items = {
     "Patchnotes: Nur die neueste Version ist offen, ältere kannst du aufklappen.",
   } },

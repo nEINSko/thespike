@@ -35,8 +35,9 @@ Daten liegen in `WTF/Account/<ACCOUNT>/SavedVariables/TheSpikeDB.lua` (account-w
 - Fenster: `/spike` oder Linksklick auf den Minimap-Button. Verschiebbar (ziehen), Position wird gespeichert, ESC oder X schließt.
 - Tab **Chars**: alle gespeicherten Chars (Klasse in Klassenfarbe, Level, Gilde, Berufe mit Skill, Stand).
 - Tab **Berufe**: pro Beruf die Chars mit Skill (bester zuerst) und Rezeptzahl.
-- Tab **Rezepte**: Suchfeld (Teilstring), Trefferliste „Rezept → wer kann es“. Klick = Details unten, Mouseover = Rezept-Tooltip (Fallback: Name + Beruf).
+- Tab **Rezepte**: Suchfeld (Rezeptname oder Teil davon), Trefferliste „Rezept → wer kann es“. Klick = Details unten, Mouseover = Rezept-Tooltip (Fallback: Name + Beruf).
 - **Wer kann das herstellen?** (v0.5): Rezept anklicken, unten stehen alle Könner (eigene + Gilde) mit online/offline, Skill und Alter der Daten, online zuerst. Der Knopf „Anfragen“ öffnet das Flüsterfeld mit einer Vorlage – gesendet wird nie automatisch. Offline: Hinweis und Name zum Kopieren; fehlt das Flüsterfeld, erscheint der Text in einem Kopierfeld.
+- **Rezepte-Tab (Kurzanleitung)**: Tippe einen Rezeptnamen oder einen Teil davon ins Suchfeld. In der Liste steht, welche Chars es können. Klick auf ein Rezept zeigt unten alle Könner mit online/offline; „Anfragen“ bereitet eine Flüsternachricht vor, die du selbst abschickst. „Nur Lücken“ zeigt Rezepte, die in der Gilde niemand oder nur eine Person herstellen kann (ganz oben: die keiner kann). Es zählen nur Rezepte, die du selbst im Berufsfenster gesehen hast. Ist die Liste leer, öffne zuerst deine Berufe im Spiel.
 - **Lücken** (v0.5): Schalter „Nur Lücken“ im Rezepte-Tab zeigt Rezepte, die 0 oder 1 Char kann (0 rot, 1 gelb). Es zählen nur Rezepte, die du selbst im Berufsfenster gesehen hast (lokaler Katalog, max. 3000, nie per Sync gesendet).
 - **/spike quellen** (v0.5): reine Messung der Rezept-Herkunft (Zahlenwerte roh, ohne Deutung); gleiche Zeilen im Debug-Log unter „Rezept-Herkunft“.
 - Listen: Mausrad oder Scrollbar rechts.

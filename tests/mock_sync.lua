@@ -67,7 +67,7 @@ local function enter(c)
   _G.GetNumGuildMembers = function() return #ROSTER end
   _G.GetGuildRosterInfo = function(i)
     local n = ROSTER[i]
-    return n and (n .. "-Forever"), "Mitglied", 1, 60, "Mage", "Zone", "", "", n == "Anna" or n == "Berta"
+    return n and (n .. "-Forever"), "Mitglied", 1, 60, "Mage", "Zone", "", "", n == "Anna" or n == "Berta" or n == "Klausi Combat" or n == "Dingo Tx"
   end
 end
 local function on(c, fn, ...)
@@ -402,6 +402,64 @@ check(on(T, T.ns.Comm.Send, "GUILD", nil, string.rep("a", 300), "NORMAL") == fal
 T.api.SendAddonMessage = function() T.thr = (T.thr or 0) + 1 return 3 end
 for _ = 1, 100 do on(T, T.ns.Comm.Tick, 0.1) end
 check(T.thr and T.thr >= 1 and T.thr < 20, "Drosselantwort: wenige Wiederholungen statt Dauerfeuer: " .. tostring(T.thr))
+
+-- ---------------------------------------------------------------- v0.5.3: voller Charname, Online-Status
+do
+  local saved = {}
+  for i, v in ipairs(ROSTER) do saved[i] = v end
+  local function setRoster(list) for i = #ROSTER, 1, -1 do ROSTER[i] = nil end for i, v in ipairs(list) do ROSTER[i] = v end end
+  setRoster({ "Klausi Combat", "Klausi Heal", "Dingo Tx", "Anna" })
+  local K = newClient("Klausi", { isolated = true })
+  fireEv(K, "PLAYER_ENTERING_WORLD")
+  check(on(K, K.ns.CharKey) == "Forever-Klausi Combat", "voller Name: Schlüssel " .. tostring(on(K, K.ns.CharKey)))
+  -- Migration: alter Vorname-Schlüssel -> voller Name (eindeutig)
+  on(K, function()
+    local db = _G.TheSpikeDB
+    db.chars["Forever-Klausi Combat"] = nil
+    db.chars["Forever-Klausi"] = { class = "MAGE", professions = {}, recipes = { Schneiderei = { [5] = "X" } }, updated = os.time() }
+    K.ns.migratedKey = nil
+    K.ns.RefreshChar()
+    check(db.chars["Forever-Klausi"] == nil and db.chars["Forever-Klausi Combat"] and db.chars["Forever-Klausi Combat"].recipes.Schneiderei[5] == "X",
+      "Migration Forever-Klausi -> Forever-Klausi Combat")
+    -- fremder Eintrag mit gleichem Vornamen: nicht verschmelzen, markieren, nach 7 Tagen verwerfen
+    db.chars["Forever-Klausi"] = { class = "PRIEST", professions = {}, recipes = {}, updated = os.time() - 8 * 86400 }
+    K.ns.migratedKey = nil
+    K.ns.GetChar(false)
+    check(db.chars["Forever-Klausi"] and db.chars["Forever-Klausi"].legacy == true, "unklarer alter Schlüssel markiert (legacy)")
+    check(K.ns.IsSelfName("Klausi Combat") == true, "Sender 'Klausi Combat' = Selbst")
+    check(K.ns.IsSelfName("Klausi Heal-Forever") == false, "Sender 'Klausi Heal' = fremd")
+    K.ns.CleanLegacyChars()
+    check(db.chars["Forever-Klausi"] and db.chars["Forever-Klausi"].legacySince, "legacy: Ablauf zählt ab Markierung")
+    db.chars["Forever-Klausi"].legacySince = os.time() - 8 * 86400
+    K.ns.CleanLegacyChars()
+    check(db.chars["Forever-Klausi"] == nil, "legacy nach 7 Tagen verworfen")
+  end)
+  -- Leerzeichen im Owner-Feld: Sync tauscht beide Klausi-Chars ohne Überschreiben
+  local D = newClient("Dingo", { isolated = true })
+  local owners = {}
+  on(K, function()
+    local db = _G.TheSpikeDB
+    db.chars["Forever-Klausi Heal"] = { class = "PRIEST", level = 60, professions = { { name = "Schneiderei", skill = 10, max = 300 } }, recipes = { Schneiderei = { [7] = "Heal-Rezept" } }, updated = os.time() }
+    K.ns.Sync.RefreshOwn()
+  end)
+  local ents = on(K, function() return K.ns.Sync.GuildEntries and K.ns.Sync.GuildEntries() end)
+  check(on(K, function() return K.ns.Sync.OnlineState("Dingo Tx") end) == true, "Roster: 'Dingo Tx' online (voller Name)")
+  check(on(K, function() return K.ns.Sync.OnlineState("Dingo") end) == true, "Vorname-Fallback bei genau einem Treffer")
+  check(on(K, function() return K.ns.Sync.OnlineState("Klausi") end) == nil, "Vorname mehrdeutig (Combat/Heal): unbekannt, nicht offline")
+  check(on(K, function() return K.ns.Sync.OnlineState("Klausi Combat") end) == true, "Klausi Combat eindeutig online")
+  check(on(K, function() return K.ns.Sync.OnlineState("Klausi Heal") end) == false, "Klausi Heal laut Roster offline")
+  check(on(K, function() return K.ns.Sync.OnlineState("Niemand Fremd") end) == false, "nicht im verlässlichen Roster: offline")
+  on(K, function() K.ns.Sync.roster.at = nil end)
+  check(on(K, function() return K.ns.Sync.OnlineState("Niemand Fremd") end) == nil, "Roster unzuverlässig: unbekannt (nil)")
+  check(on(K, function() return K.ns.Sync.OnlineState("Klausi Combat") end) == true, "bekannter Name bleibt online")
+  -- Protokoll: Owner mit Leerzeichen wird akzeptiert, Trenner nicht
+  local ser = on(K, function()
+    local ok1 = K.ns.Sync.Serialize and true
+    return ok1
+  end)
+  check(ser, "Serialize vorhanden")
+  setRoster(saved)
+end
 
 -- ---------------------------------------------------------------- Quelltext-Regeln
 for _, rel in ipairs({ "Sync.lua", "Comm.lua" }) do

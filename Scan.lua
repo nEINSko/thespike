@@ -266,8 +266,12 @@ local function Store(profName, recipes, count, source)
     ns.Log("WARN", "Scan " .. profName .. ": " .. count .. " statt " .. have .. " Rezepte bestätigt, übernommen")
   end
   ns.smallPending[profName] = nil
-  c.recipes[profName] = recipes
-  c.updated = time()
+  -- Unveränderter Bestand: bestehende Tabelle behalten (kein Neuanlegen, kein Speicherwachstum).
+  local old = c.recipes[profName]
+  local same = type(old) == "table" and CountOf(old) == count
+  if same then for id, nm in pairs(recipes) do if old[id] ~= nm then same = false break end end end
+  if not same then c.recipes[profName] = recipes end
+  if not same then c.updated = time() end
   local changed = not ns.lastScan or ns.lastScan.prof ~= profName or ns.lastScan.count ~= count
   ns.lastScan = { prof = profName, count = count, source = source, time = time() }
   ns.scanByProf[profName] = ns.lastScan
@@ -280,6 +284,11 @@ local function Store(profName, recipes, count, source)
 end
 
 -- Neue API: C_TradeSkillUI
+-- Wiederverwendete Puffer: ein Scan bei unverändertem Bestand legt keine dauerhaften Tabellen an.
+local allBuf, allN = {}, 0
+local lastSig = {}
+local catBusy = 0 -- laufende (mehrteilige) Katalog-Läufe: Puffer dann nicht überschreiben
+
 local function ScanModern()
   if not (C_TradeSkillUI and IsFunc("C_TradeSkillUI.GetAllRecipeIDs") and IsFunc("C_TradeSkillUI.GetRecipeInfo")) then
     return nil, "C_TradeSkillUI.GetAllRecipeIDs/GetRecipeInfo fehlt"
@@ -287,18 +296,35 @@ local function ScanModern()
   local ok, ids = ns.Call("C_TradeSkillUI.GetAllRecipeIDs")
   if not ok then return nil, tostring(ids) end
   if type(ids) ~= "table" then return nil, "GetAllRecipeIDs lieferte kein Table" end
-  local recipes, count, all = {}, 0, {}
+  local fresh = catBusy > 0
+  local buf = fresh and {} or allBuf
+  local recipes, count, n, hash = {}, 0, 0, 0
   for _, id in ipairs(ids) do
     local ok2, info = ns.Call("C_TradeSkillUI.GetRecipeInfo", id)
     if ok2 and type(info) == "table" then
-      all[#all + 1] = { id = id, info = info }
+      n = n + 1
+      local e = buf[n]
+      if not e then e = {} buf[n] = e end
+      e.id, e.info = id, info
       if info.learned == true and info.name then
         recipes[id] = info.name
         count = count + 1
+        if type(id) == "number" then hash = (hash * 31 + id) % 2147483647 end
       end
     end
   end
-  return recipes, count, all
+  if not fresh then
+    for i = n + 1, allN do local e = buf[i] if e then e.id, e.info = nil, nil end end
+    allN = n
+  end
+  buf.n = n
+  return recipes, count, buf, n, count .. ":" .. hash .. ":" .. n
+end
+
+-- API-Tabellen nach dem Scan freigeben (Puffer-Einträge bleiben für den nächsten Scan erhalten).
+local function ReleaseBuf(buf, n)
+  if type(buf) ~= "table" then return end
+  for i = 1, n or buf.n or 0 do local e = buf[i] if e then e.info = nil end end
 end
 
 -- ---------------------------------------------------------------- Katalog + Herkunft (v0.5.0)
@@ -375,30 +401,64 @@ local function SampleSourceText(stat)
   return out
 end
 
--- all = { {id=, info=}, ... }. Bei > CHUNK_MIN Rezepten über mehrere Frames verteilt (CHUNK pro Frame).
-function ns.CatalogScan(prof, all, learnedCount)
+-- all = Puffer { {id=, info=}, ... }. Bei > CHUNK_MIN Rezepten über mehrere Frames verteilt (CHUNK pro Frame).
+-- sig = Bestandssignatur: gleiche Signatur wie beim letzten fertigen Lauf = nichts zu tun.
+local EXTRA_MAX = 40
+local function CatInfo(cid)
   local db = ns.DB()
-  if not (db and type(prof) == "string" and type(all) == "table" and #all > 0) then return end
-  local gen = ns.scanState and ns.scanState.gen or 0
-  local sig = #all .. ":" .. tostring(learnedCount)
+  if not (db and cid) then return nil end
+  db.catNames = type(db.catNames) == "table" and db.catNames or {}
+  local cn = db.catNames[cid]
+  if cn then return cn end
+  if not IsFunc("C_TradeSkillUI.GetCategoryInfo") then return nil end
+  local ok, ci = ns.Call("C_TradeSkillUI.GetCategoryInfo", cid)
+  if ok and type(ci) == "table" then
+    local nm, par = SafeName(ci.name), SafeNum(ci.parentCategoryID)
+    if nm then
+      cn = { name = nm, parent = par }
+      db.catNames[cid] = cn
+      return cn
+    end
+  end
+  return nil
+end
+
+function ns.CatalogScan(prof, all, learnedCount, sig)
+  local db = ns.DB()
+  local total = type(all) == "table" and (all.n or #all) or 0
+  if not (db and type(prof) == "string" and total > 0) then return end
+  sig = sig or (total .. ":" .. tostring(learnedCount))
   local prev = catSig[prof]
-  if prev and prev.sig == sig and prev.gen == gen then return end
-  catSig[prof] = { sig = sig, gen = gen }
+  if prev and prev.sig == sig and ns.srcStats[prof] then
+    ns.catalogSkipped = (ns.catalogSkipped or 0) + 1
+    if not (catBusy > 0) or prev.async == false then ReleaseBuf(all, total) end
+    return
+  end
+  catSig[prof] = { sig = sig, async = total > CHUNK_MIN }
   local token = (catRun[prof] or 0) + 1
   catRun[prof] = token
-  local stat = { prof = prof, total = #all, learned = 0, bySrc = {}, samples = { learned = {}, unlearned = {} } }
-  local pos, total = 1, #all
+  catBusy = catBusy + (total > CHUNK_MIN and 1 or 0)
+  local async = total > CHUNK_MIN
+  local stat = { prof = prof, total = total, learned = 0, bySrc = {}, cats = {}, fields = {}, nFields = 0,
+    samples = { learned = {}, unlearned = {} } }
+  local pos = 1
 
   local function finish()
+    if async then catBusy = math.max(0, catBusy - 1) end
+    stat.catNamesOk = IsFunc("C_TradeSkillUI.GetCategoryInfo")
     ns.srcStats[prof] = stat
     ns.srcText[prof] = SampleSourceText(stat)
     local d = ns.CatalogCount()
     if d > CATALOG_MAX then ns.CatalogTrim(CATALOG_MAX) end
+    ReleaseBuf(all, total)
     for _, line in ipairs(ns.SourceLines(prof)) do ns.Log("INFO", line) end
   end
 
   local function step()
-    if catRun[prof] ~= token then return end
+    if catRun[prof] ~= token then
+      if async then catBusy = math.max(0, catBusy - 1) end
+      return
+    end
     local db2 = ns.DB()
     if not db2 then return end
     db2.catalog = type(db2.catalog) == "table" and db2.catalog or {}
@@ -407,7 +467,7 @@ function ns.CatalogScan(prof, all, learnedCount)
     local last = total <= CHUNK_MIN and total or math.min(total, pos + CHUNK - 1)
     for i = pos, last do
       local id, info = all[i].id, all[i].info
-      local name = SafeName(info.name)
+      local name = type(info) == "table" and SafeName(info.name)
       if name and type(id) == "number" then
         local src, cid = SafeNum(info.sourceType), SafeNum(info.categoryID)
         local learned = info.learned == true
@@ -423,12 +483,34 @@ function ns.CatalogScan(prof, all, learnedCount)
         if #b.ex < 3 then b.ex[#b.ex + 1] = name end
         local sl = stat.samples[learned and "learned" or "unlearned"]
         if #sl < 2 then sl[#sl + 1] = { id = id, name = name } end
+        -- Kategorien
+        local ck = cid or "nil"
+        local cs = stat.cats[ck]
+        if not cs then cs = { id = cid, learned = 0, unlearned = 0, ex = {} } stat.cats[ck] = cs end
+        if learned then cs.learned = cs.learned + 1 else cs.unlearned = cs.unlearned + 1 end
+        if #cs.ex < 3 then cs.ex[#cs.ex + 1] = name end
+        -- Felder (alle nicht-nil, Nicht-Table-Werte)
+        for k, v in pairs(info) do
+          local tv = type(v)
+          if type(k) == "string" and #k <= 30 and tv ~= "table" and tv ~= "function" and not (issecretvalue and issecretvalue(v)) then
+            local f = stat.fields[k]
+            if not f and stat.nFields < EXTRA_MAX then f = { n = 0 } stat.fields[k] = f stat.nFields = stat.nFields + 1 end
+            if f then f.n = f.n + 1 end
+          end
+        end
       end
     end
     if last < total then
       pos = last + 1
       After(0, step)
     else
+      -- Kategorienamen (gecacht in db.catNames, API wird nur für unbekannte IDs gefragt)
+      for _, cs in pairs(stat.cats) do
+        if cs.id then
+          local cn = CatInfo(cs.id)
+          if cn then cs.name, cs.parent = cn.name, cn.parent end
+        end
+      end
       finish()
     end
   end
@@ -470,8 +552,64 @@ function ns.SourceLines(onlyProf)
         end
       end
     end
+    -- Kategorien
+    out[#out + 1] = string.format(L.CAT_HEAD, p)
+    if not st.catNamesOk then out[#out + 1] = L.CAT_NOAPI end
+    local ckeys = {}
+    for k in pairs(st.cats or {}) do ckeys[#ckeys + 1] = k end
+    table.sort(ckeys, function(a, b)
+      if type(a) == type(b) then return a < b end
+      return type(a) == "number"
+    end)
+    for _, k in ipairs(ckeys) do
+      local cs = st.cats[k]
+      out[#out + 1] = string.format(L.CAT_ROW, cs.name or "?", tostring(cs.id), tostring(cs.parent), cs.learned, cs.unlearned,
+        table.concat(cs.ex, ", "))
+    end
+    -- Felder
+    local fk = {}
+    for k in pairs(st.fields or {}) do fk[#fk + 1] = k end
+    table.sort(fk)
+    local parts = {}
+    for _, k in ipairs(fk) do parts[#parts + 1] = k .. "=" .. st.fields[k].n .. "/" .. st.total end
+    out[#out + 1] = string.format(L.FIELDS_ROW, p, #parts > 0 and table.concat(parts, ", ") or "-")
+    -- Rezept-Links
+    local lk = ns.linkProbe and ns.linkProbe[p]
+    if lk then
+      for _, r in ipairs(lk) do out[#out + 1] = string.format(L.LINK_ROW, p, r) end
+    end
   end
   return out
+end
+
+-- Rezept-Link prüfen: je 2 gelernte + 2 ungelernte Rezepte (vorhanden ja/nein, max. 60 Zeichen).
+ns.linkProbe = {}
+function ns.LinkProbe(prof, all, n)
+  if ns.linkProbe[prof] then return end
+  if not IsFunc("C_TradeSkillUI.GetRecipeLink") then
+    ns.linkProbe[prof] = { "GetRecipeLink fehlt" }
+    return
+  end
+  local res, nl, nu = {}, 0, 0
+  for i = 1, n or 0 do
+    local e = all[i]
+    local info = e and e.info
+    if type(info) == "table" and SafeName(info.name) then
+      local learned = info.learned == true
+      if (learned and nl < 2) or (not learned and nu < 2) then
+        if learned then nl = nl + 1 else nu = nu + 1 end
+        local ok, link = ns.Call("C_TradeSkillUI.GetRecipeLink", e.id)
+        local shown
+        if not ok then shown = "Fehler"
+        elseif link == nil or link == "" then shown = "nein"
+        elseif type(link) ~= "string" or (issecretvalue and issecretvalue(link)) then shown = "ja (geheim/kein Text)"
+        else shown = "ja: " .. link:gsub("|", "!"):sub(1, 60) end
+        res[#res + 1] = (learned and "gelernt " or "ungelernt ") .. info.name:sub(1, 30) .. " = " .. shown
+      end
+      if nl >= 2 and nu >= 2 then break end
+    end
+  end
+  ns.linkProbe[prof] = res
 end
 
 -- Alte Classic-API: GetNumTradeSkills/GetTradeSkillInfo
@@ -605,10 +743,11 @@ function ns.ScanTradeSkill(trigger)
   end
   profName = CanonicalProf(profName, profInfo)
   ns.scanTrigger = trigger
-  local recipes, count, all = ScanModern()
+  local recipes, count, all, nAll, sig = ScanModern()
   local source = "C_TradeSkillUI"
-  if recipes and all and #all > 0 then
-    local okc, errc = pcall(ns.CatalogScan, profName, all, count)
+  if recipes and all and (nAll or 0) > 0 then
+    if ns.LinkProbe then pcall(ns.LinkProbe, profName, all, nAll) end
+    local okc, errc = pcall(ns.CatalogScan, profName, all, count, sig)
     if not okc then ns.Log("ERROR", "Katalog-Scan: " .. tostring(errc)) end
   end
   if not recipes then

@@ -103,11 +103,200 @@ function ns.Realm()
   return ns.lastRealm or (db and db.lastRealm) or ns.REALM_FALLBACK, false
 end
 
+-- ---------------------------------------------------------------- Voller Charname (v0.5.3)
+-- Forever liefert UnitName("player") nur als Vorname ("Klausi"); im Addon-Kanal heißen Chars aber
+-- "Klausi Combat". Der Schlüssel nutzt deshalb den vollen Namen (ein Leerzeichen bleibt erhalten).
+local UNI_SP = { "\194\160", "\226\128[\128-\138]", "\226\128[\168\169\175]", "\226\129\159", "\227\128\128" }
+
+local function IsSecret(v) return issecretvalue ~= nil and issecretvalue(v) and true or false end
+
+-- Normalisiert einen Charnamen: ohne "-Realm", Steuerzeichen/"|" weg, Leerzeichen zu EINEM verdichtet.
+function ns.NormFull(n)
+  if type(n) ~= "string" or IsSecret(n) then return nil end
+  local s = n
+  for _, p in ipairs(UNI_SP) do s = s:gsub(p, " ") end
+  s = s:gsub("[%c|]", "")
+  s = s:match("^([^%-]*)") or s
+  s = s:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+  if s == "" or #s > 40 then return nil end
+  return s
+end
+
+local function FirstToken(s) return (s:match("^(%S+)")) end
+ns.FirstToken = FirstToken
+
+local own = { first = nil, full = nil, known = false, verified = false, src = nil, tried = nil }
+ns.ownName = own
+local rosterAsked = -1000
+
+-- Sucht im Gildenroster den eigenen Eintrag: erster Namensteil = UnitName UND Level/Klasse/Online passen.
+-- Rückgabe: voller Name | nil, Grund ("leer", "keiner", "mehrdeutig")
+local function RosterLookup(first, level, classToken)
+  local num = ns.Resolve("GetNumGuildMembers") or ns.Resolve("C_GuildInfo.GetNumGuildMembers")
+  local info = ns.Resolve("GetGuildRosterInfo") or ns.Resolve("C_GuildInfo.GetGuildRosterInfo")
+  if type(num) ~= "function" or type(info) ~= "function" then return nil, "keine Roster-API" end
+  local clock = ns.Clock()
+  if clock - rosterAsked >= 60 then
+    rosterAsked = clock
+    local rq = ns.Resolve("C_GuildInfo.GuildRoster") or ns.Resolve("GuildRoster")
+    if type(rq) == "function" then pcall(rq) end
+  end
+  local ok, n = pcall(num)
+  if not ok or type(n) ~= "number" or n <= 0 then return nil, "Roster leer" end
+  local found, count, lowFirst = {}, 0, first:lower()
+  for i = 1, math.min(n, 2000) do
+    local ok2, full, _, _, lvl, _, _, _, _, online, _, cls = pcall(info, i)
+    if ok2 then
+      local nm = ns.NormFull(full)
+      if nm and FirstToken(nm):lower() == lowFirst then
+        local good = true
+        if online ~= nil and not online then good = false end
+        if type(lvl) == "number" and level and lvl ~= level then good = false end
+        if type(cls) == "string" and classToken and cls ~= classToken then good = false end
+        if good and not found[nm] then found[nm] = true count = count + 1 end
+      end
+    end
+  end
+  if count == 1 then return next(found) end
+  return nil, count == 0 and "keiner passt" or "mehrdeutig"
+end
+
+local function CacheKey(first, classToken) return first:lower() .. "|" .. tostring(classToken) end
+
+local function LogOnce(level, key, text)
+  own.logged = own.logged or {}
+  if own.logged[key] then return end
+  own.logged[key] = true
+  if ns.Log then ns.Log(level, text) end
+end
+
+-- Voller Name des eigenen Chars. Rückgabe: name, known (false = nur Vorname als Fallback).
+-- force = Drosselung (5 s) umgehen (z. B. bei GUILD_ROSTER_UPDATE).
+function ns.OwnName(force)
+  local first = ns.NormFull(UnitName and UnitName("player"))
+  if not first then return nil, false end
+  if own.first ~= first then
+    own.first, own.full, own.known, own.verified, own.src, own.tried = first, nil, false, false, nil, nil
+  end
+  if own.verified then return own.full, true end
+  local clock = ns.Clock()
+  if own.tried and not force and clock - own.tried < 5 then return own.full or first, own.known end
+  own.tried = clock
+
+  local _, classToken = nil, nil
+  if UnitClass then local ok, _, t = pcall(UnitClass, "player") if ok then classToken = t end end
+  local level = UnitLevel and UnitLevel("player") or nil
+
+  local function accept(full, src, verified)
+    local changed = own.full ~= full
+    own.full, own.known, own.verified, own.src = full, true, verified, src
+    if changed and ns.Log then ns.Log("INFO", "Voller Charname: '" .. full .. "' (Quelle: " .. src .. (verified and "" or ", vorläufig") .. ")") end
+    return full, true
+  end
+
+  -- 1) UnitName selbst mit Leerzeichen, 2) UnitFullName/GetUnitName mit passendem Vornamen
+  if first:find(" ", 1, true) then return accept(first, "UnitName", true) end
+  local cands = {}
+  if type(UnitFullName) == "function" then
+    local ok, n = pcall(UnitFullName, "player")
+    if ok then cands[#cands + 1] = { n, "UnitFullName" } end
+  end
+  if type(GetUnitName) == "function" then
+    local ok, n = pcall(GetUnitName, "player", true)
+    if ok then cands[#cands + 1] = { n, "GetUnitName" } end
+  end
+  for _, cnd in ipairs(cands) do
+    local nm = ns.NormFull(cnd[1])
+    if nm and nm:find(" ", 1, true) and FirstToken(nm):lower() == first:lower() then return accept(nm, cnd[2], true) end
+  end
+  -- 3) Gildenroster
+  local nm, why = RosterLookup(first, level, classToken)
+  if nm then
+    local db = ns.DB()
+    if db then
+      db.ownNames = type(db.ownNames) == "table" and db.ownNames or {}
+      db.ownNames[CacheKey(first, classToken)] = nm
+    end
+    return accept(nm, "Gildenroster", true)
+  end
+  -- 4) zuletzt bekannter Name (vorläufig, bis der Roster ihn bestätigt)
+  local db = ns.DB()
+  local cached = db and type(db.ownNames) == "table" and db.ownNames[CacheKey(first, classToken)]
+  if type(cached) == "string" and cached ~= "" then return accept(cached, "gemerkt", false) end
+  -- 5) Fallback Vorname
+  own.full, own.known, own.src = first, false, "Vorname (Fallback)"
+  LogOnce("WARN", "unknown", "voller Charname unbekannt (" .. tostring(why) .. "), nutze Vorname '" .. first
+    .. "'. Gleiche Vornamen mit verschiedenem Nachnamen würden sich überschreiben.")
+  return first, false
+end
+
 function ns.CharKey()
-  local name = UnitName and UnitName("player")
-  if not name or name == "" then return nil end
+  local name = ns.OwnName()
+  if not name then return nil end
   -- Forever liefert evtl. leeren Realm-Namen: Merker/Platzhalter nutzen (nie ".-Name").
   return (ns.Realm()) .. "-" .. name
+end
+
+-- Anzeigename ohne Realm-Präfix ("Forever-Klausi Combat" -> "Klausi Combat")
+function ns.DisplayName(key)
+  local name = ns.SplitKey and ns.SplitKey(key) or tostring(key)
+  return name
+end
+
+local DAY7 = 7 * 86400
+-- Alte Vornamen-Schlüssel ("Forever-Klausi") auf den vollen Namen umstellen, nur wenn eindeutig.
+-- Sonst markieren (legacy) und nach 7 Tagen ohne Update verwerfen (CleanLegacyChars).
+function ns.MigrateOwnKey(db, key)
+  ns.migratedKey = key
+  local name = ns.SplitKey(key)
+  local first = FirstToken(name)
+  if not first or first == name then return end
+  local classToken
+  if UnitClass then local ok, _, t = pcall(UnitClass, "player") if ok then classToken = t end end
+  local legacy, others = {}, false
+  for k, c in pairs(db.chars) do
+    if k ~= key and type(c) == "table" then
+      local n = ns.SplitKey(k)
+      if n == first then legacy[#legacy + 1] = k
+      elseif FirstToken(n) == first then others = true end
+    end
+  end
+  table.sort(legacy)
+  for _, k in ipairs(legacy) do
+    local c = db.chars[k]
+    if not c.legacy then
+      if db.chars[key] == nil and not others and #legacy == 1 and (c.class == nil or c.class == classToken) then
+        db.chars[key] = c
+        db.chars[k] = nil
+        if type(db.syncMeta) == "table" and db.syncMeta[k] ~= nil and db.syncMeta[key] == nil then
+          db.syncMeta[key] = db.syncMeta[k]
+        end
+        if type(db.syncMeta) == "table" then db.syncMeta[k] = nil end
+        if ns.Log then ns.Log("INFO", "Migration: '" .. k .. "' -> '" .. key .. "'") end
+      else
+        c.legacy, c.legacySince = true, c.legacySince or time()
+        if ns.Log then ns.Log("WARN", "Alter Schlüssel '" .. k .. "' nicht eindeutig zuordenbar (neben '" .. key
+          .. "'): markiert, wird nach 7 Tagen ohne Update verworfen") end
+      end
+    end
+  end
+end
+
+function ns.CleanLegacyChars()
+  local db = ns.DB()
+  if not (db and type(db.chars) == "table") then return 0 end
+  local now, gone = time(), {}
+  for k, c in pairs(db.chars) do
+    if type(c) == "table" and c.legacy and now - math.max(tonumber(c.updated) or 0, tonumber(c.legacySince) or 0) > DAY7 then
+      gone[#gone + 1] = k
+    end
+  end
+  for _, k in ipairs(gone) do
+    db.chars[k] = nil
+    if type(db.syncMeta) == "table" then db.syncMeta[k] = nil end
+    if ns.Log then ns.Log("WARN", "Alter Schlüssel '" .. k .. "' seit 7 Tagen ohne Update verworfen") end
+  end
+  return #gone
 end
 
 -- Wird der echte Realm erst später bekannt, den Platzhalter-Eintrag in den echten überführen
@@ -131,6 +320,7 @@ function ns.GetChar(create)
   if not db or not key then return nil end
   local _, known = ns.Realm()
   if known then MergeFallback(db, key) end
+  if ns.migratedKey ~= key then ns.MigrateOwnKey(db, key) end
   local c = db.chars[key]
   if not c and create then
     c = { professions = {}, recipes = {} }
@@ -237,8 +427,17 @@ function ns.RefreshChar()
     c.guild = nil
   end
   c.updated = time()
+  ns.CleanLegacyChars()
   if ns.ScanProfessions then ns.ScanProfessions() end
 end
+
+-- Roster geladen: voller Name jetzt ermittelbar? Dann Schlüssel umstellen (Migration läuft in GetChar).
+ns.On("GUILD_ROSTER_UPDATE", function()
+  if not ns.loaded or own.verified then return end
+  local before = own.full
+  ns.OwnName(true)
+  if own.full ~= before and own.known then ns.RefreshChar() end
+end)
 
 ns.On("PLAYER_ENTERING_WORLD", function() if ns.loaded then ns.enterAt = ns.Clock() ns.RefreshChar() end end)
 ns.On("PLAYER_GUILD_UPDATE", function() if ns.loaded then ns.RefreshChar() end end)

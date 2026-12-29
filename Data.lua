@@ -147,6 +147,7 @@ function ns.CrafterList(g)
     local isSelf = (me ~= nil and e.key == me)
     local online
     if isSelf then online = true
+    elseif ns.Sync and ns.Sync.OnlineState then online = ns.Sync.OnlineState(name)
     elseif ns.Sync and ns.Sync.IsOnline(name) then online = true
     elseif rosterOk then online = false end
     out[#out + 1] = { entry = e, key = e.key, name = name, skill = ch.skill or 0, max = ch.max or 0,
