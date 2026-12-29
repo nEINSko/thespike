@@ -9,7 +9,7 @@ Gilden-Addon für WoW Forever: Sieh, welche Chars, Berufe und Rezepte deine Gild
 - Anfragen per Flüstern vorbereiten, bei Offline-Spielern auch per Post (ab Version 0.5.4).
 - Lücken: Rezepte, die in deiner Gilde niemand (oder nur eine Person) kann.
 - Patchnotes direkt im Spiel.
-- Ruhiger Modus: The Spike schreibt nichts in den Chat.
+- Ruhiger Modus: The Spike meldet sich nicht von allein im Chat. Es antwortet nur, wenn du einen Befehl eingibst.
 
 ## Installation
 
