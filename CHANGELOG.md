@@ -1,5 +1,9 @@
 # Patchnotes
 
+## 0.7.0 (29.12.2026)
+- Neu: Berufe als Kacheln, ein Klick zeigt Handwerker und Rezepte.
+- Neu: In der Berufsansicht Suche, „Nur online“ und „Nur Lücken“.
+
 ## 0.6.0 (29.12.2026)
 - Neu: Seitenleiste in den Tabs (Berufe, Rezepte, Filter bei den Chars).
 - Neu: Einstellungen über das Zahnrad unten rechts, auch Fenstergröße.

@@ -269,7 +269,7 @@ end
 local function PanelEnv()
   return {
     NewList = NewList,
-    rows = { chars = 19, profs = 21, recipes = 12 },
+    rows = { chars = 19, profs = 21, recipes = 12, pcrafters = 3, precipes = 7 },
     NewEdit = function(parent)
       local edit = SafeFrame("EditBox", nil, parent, "InputBoxTemplate")
       edit:SetSize(260, 20)

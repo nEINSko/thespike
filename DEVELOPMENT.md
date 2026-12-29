@@ -1,6 +1,8 @@
 # The Spike – Entwicklernotizen
 
-Stand: v0.5.4. Die Spieler-Anleitung steht in der [README.md](README.md).
+Stand: v0.7.0. Die Spieler-Anleitung steht in der [README.md](README.md).
+
+**v0.7.0 Berufe-Tab:** `UI/Profs.lua` (aus `Panels.lua` herausgelöst). Übersicht = eigene Kacheln (Buttons ohne Vorlage, Spalten aus Breite, min. 2, Mausrad-Offset), Berufsansicht = zwei `env.NewList`-Listen (Handwerker, Rezepte) + Detailbereich/Anfrage-Knöpfe aus `UI.AttachRecipeExtras`. Kategorien nur, wenn `db.catNames` und Katalog-`cat` vorhanden (lokal, nicht gesynct). Rezept-Icon nur über `C_TradeSkillUI.GetRecipeInfo` (pcall). Berufs-Icon aus `professions[i].icon`, sonst Initialbuchstabe. `tab.list` gibt es im Berufe-Tab nicht mehr (`entries`, `crafterList`, `recipeList`).
 
 Erfasst pro Char Basisdaten, Berufe und gelernte Rezepte und teilt sie per **Gildensync** mit Gildenmitgliedern, die The Spike ebenfalls haben.
 Ziel-Client: WoW Forever (Patch 1.60.1, `## Interface: 16001`). Defensiv programmiert: fehlende APIs

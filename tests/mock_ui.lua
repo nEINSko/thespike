@@ -166,7 +166,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 17, "TOC hat 16 Lua-Dateien, hat " .. #toc)
+check(#toc == 18, "TOC hat 17 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -227,9 +227,8 @@ check(cl.rows[1].data == cl.data[64 - #cl.rows + 1], "Zeilen zeigen Offset")
 
 -- Berufe-Tab
 ns.ShowWindow("profs")
-local pd = w.tabs[2].ui.list.data
-check(pd[1].header and pd[1].cols[1]:find("Schneiderei"), "Berufe: Header")
-check(pd[2].cols[3] == "300 / 300", "Berufe: bester zuerst")
+local pd = w.tabs[2].ui.entries
+check(#pd >= 2 and pd[1].name and pd[1].total >= pd[2].total, "Berufe: Kacheln nach Handwerker-Zahl")
 
 -- v0.6.0: Seitenleiste, Zeitformat, Zahnrad, Einstellungen
 do
@@ -237,8 +236,8 @@ do
   check(#pt.side.items == 1 + 2, "Berufe-Seitenleiste: Alle + 2 Berufe, ist " .. #pt.side.items)
   check(pt.side.items[1].key == "all", "Eintrag 'Alle Berufe' oben")
   pt.side.Select("Verzauberkunst")
-  check(#pt.list.data == 2 and pt.list.data[1].header, "Berufswahl filtert rechts: " .. #pt.list.data)
-  pt.side.Select("all") check(#pt.list.data > 2, "Alle Berufe zeigt alles")
+  check(pt.pv:IsShown() and pt.curProf == "Verzauberkunst" and #pt.crafterList.data >= 1, "Berufswahl zeigt Berufsansicht")
+  pt.side.Select("all") check(pt.ov:IsShown() and not pt.pv:IsShown() and #pt.entries >= 2, "Alle Berufe zeigt Kacheln")
   local ct = w.tabs[1].ui
   ns.ShowWindow("chars")
   check(#ct.side.items == 4 and ct.side.items[1].count == #ns.GetAllChars(), "Chars-Seitenleiste mit Zähler")
@@ -357,8 +356,10 @@ for _, r in ipairs(cl3.box.rows) do if r.data.payload == "Realm-Bob" then warrRo
 check(warrRow and warrRow.data.icon == nil, "kein Atlas -> kein Icon (Klassenfarbe)")
 for _, k in ipairs({ "profs", "recipes", "chars" }) do n3.ShowWindow(k) check(bw.activeKey == k, "Blizzard Tab " .. k) end
 n3.ShowWindow("profs")
-local pr = bw.tabs[2].ui.list.data
-check(pr[1].header and pr[1].icon and pr[1].icon.file == 136249, "Berufs-Icon aus GetProfessionInfo-Wert")
+local pr = bw.tabs[2].ui.entries
+local hasIc = false
+for _, e in ipairs(pr) do if e.icon == 136249 then hasIc = true end end
+check(hasIc, "Berufs-Icon aus GetProfessionInfo-Wert")
 n3.ShowWindow("recipes", "leinen")
 local rt3 = bw.tabs[3].ui
 check(#rt3.list.data == 1, "Blizzard: Suche 'leinen' = 1 Treffer")
@@ -1283,6 +1284,200 @@ do
 
   ChatFrame_OpenChat, SendChatMessage = nil, nil
   C_Timer, C_TradeSkillUI, GetProfessions, GetProfessionInfo = nil, nil, nil, nil
+end
+
+-- ================= v0.7.0: Berufe-Kacheln und Berufsansicht =================
+do
+  installBlizzFuncs() installXML(nil) templatesMissing = {}
+  C_Texture = { GetAtlasInfo = function(a) if a == "classicon-mage" then return {} end return nil end }
+  local n = fresh()
+  local db = n.DB()
+  db.chars = {}
+  local function own(key, profs, recs)
+    db.chars[key] = { class = "MAGE", level = 60, guild = "G", updated = os.time() - 100, professions = profs, recipes = recs }
+  end
+  own(n.CharKey(), { { name = "Schneiderei", skill = 300, max = 300, icon = 136249 }, { name = "Kochen", skill = 10, max = 300 } },
+    { Schneiderei = { [10] = "R10", [11] = "R11" }, Kochen = { [50] = "Suppe" } })
+  local function gentry(name, skill, ids, age, prof)
+    local rec = {}
+    for _, id in ipairs(ids) do rec[id] = "R" .. id end
+    return { key = "Realm-" .. name, source = "guild", from = name, stamp = os.time() - age,
+      c = { class = "MAGE", level = 30, professions = { { name = prof or "Schneiderei", skill = skill, max = 300 } },
+        recipes = { [prof or "Schneiderei"] = rec }, updated = os.time() - age } }
+  end
+  n.Sync.GuildEntries = function()
+    return { gentry("Anna", 50, { 12, 13 }, 3600), gentry("Berta", 250, { 10, 13 }, 7200), gentry("Carl", 200, { 13 }, 60, "Alchemie") }
+  end
+  n.Sync.OnlineState = function(name) return name == "Anna" or name == "Carl" end
+  n.Sync.IsOnline = function(name) return name == "Anna" or name == "Carl" end
+  n.Sync.RosterReliable = function() return true end
+  db.catalog = { Schneiderei = { [10] = { name = "R10", cat = 5, t = 1 }, [11] = { name = "R11", cat = 6, t = 1 }, [99] = { name = "R99", cat = 5, t = 1 } } }
+  db.catNames = { [1] = { name = "Stoffe" }, [5] = { name = "Mäntel", parent = 1 }, [6] = { name = "Hosen" } }
+
+  n.ShowWindow("profs")
+  local win = n.Blizz.Peek() or n.Flat.Peek()
+  local pt
+  for _, t in ipairs(win.tabs) do if t.key == "profs" then pt = t.ui end end
+  check(pt and pt.ov and pt.pv, "v0.7: Berufe-Tab mit Übersicht und Berufsansicht")
+  check(pt.ov:IsShown() and not pt.pv:IsShown(), "v0.7: Start = Kachelübersicht")
+
+  -- Sortierung + Ausgrauen
+  local e = pt.entries
+  check(e[1].name == "Schneiderei" and e[1].total == 3 and e[1].online == 2, "Kacheln: Schneiderei vorn, 3 Handwerker, 2 online")
+  for i = 2, #e do check(e[i - 1].total >= e[i].total, "Kacheln absteigend sortiert " .. i) end
+  local kochen, alch
+  for _, x in ipairs(e) do if x.name == "Kochen" then kochen = x elseif x.name == "Alchemie" then alch = x end end
+  check(kochen and kochen.total == 1 and alch and alch.total == 1, "Kochen/Alchemie je 1")
+  check(pt.tiles[1].enabled and pt.tiles[1].sub:GetText():find("3 Handwerker, |cffffd1002|r online", 1, true), "Kachel: N Handwerker, Online-Zahl in Gold")
+  -- Beruf ohne Handwerker (nur im Katalog bekannt): ausgegraut
+  db.catalog.Verzauberkunst = { [1] = { name = "V1", t = 1 } }
+  pt.Refresh()
+  local vk
+  for i, x in ipairs(pt.entries) do if x.name == "Verzauberkunst" then vk = i end end
+  check(vk == #pt.entries and pt.entries[vk].total == 0 and not pt.tiles[vk].enabled and pt.tiles[vk].name:GetText():find("808080", 1, true), "Beruf ohne Handwerker: am Ende, ausgegraut")
+  pt.tiles[vk]._scripts.OnClick(pt.tiles[vk])
+  check(pt.ov:IsShown(), "Klick auf ausgegraute Kachel wählt nichts")
+  db.catalog.Verzauberkunst = nil
+
+  -- Spaltenzahl nach Breite
+  for _, c in ipairs({ { 600, 2 }, { 860, 3 }, { 1300, 5 } }) do
+    pt.Refresh() pt.Layout(c[1])
+    check(pt.cols == c[2], "Kachelraster bei " .. c[1] .. " px: " .. c[2] .. " Spalten, ist " .. tostring(pt.cols))
+  end
+  check(n.UI.GridColumns(10) == 2, "mindestens 2 Spalten")
+
+  -- Klick Kachel <-> Seitenleiste
+  pt.Layout(860)
+  pt.tiles[1]._scripts.OnClick(pt.tiles[1])
+  check(pt.side.selected == "Schneiderei" and pt.curProf == "Schneiderei" and pt.pv:IsShown() and not pt.ov:IsShown(), "Kachelklick = Seitenleiste synchron")
+  check(pt.crumb:GetText():find("Berufe", 1, true) and pt.crumb:GetText():find("Schneiderei", 1, true) and pt.crumb:GetText():find(">", 1, true), "Breadcrumb 'Berufe > Schneiderei'")
+  pt.back._scripts.OnClick(pt.back)
+  check(pt.side.selected == "all" and pt.ov:IsShown(), "Zurück: Seitenleiste 'Alle Berufe', Kacheln")
+  pt.side.Select("Kochen")
+  check(pt.curProf == "Kochen" and pt.pv:IsShown(), "Seitenleistenklick öffnet Berufsansicht")
+  pt.side.Select("Schneiderei")
+
+  -- Handwerker: Online zuerst, Punkt, Skill/Max
+  local cd = pt.crafterList.data
+  check(#cd == 3, "Handwerker: 3, ist " .. #cd)
+  check(cd[1].cols[1]:find("33ff33", 1, true) and cd[2].cols[1]:find("33ff33", 1, true) and cd[3].cols[1]:find("808080", 1, true), "Handwerker: online zuerst, Punkte grün/grau")
+  check(cd[1].cols[2]:find(" / 300", 1, true), "Handwerker: Skill / Max")
+  -- Rezepte
+  check(#pt.recipeList.data == 4, "Rezepte Schneiderei: 4, ist " .. #pt.recipeList.data)
+  for _, r in ipairs(pt.recipeList.data) do check(r.icon == nil, "ohne API kein Rezept-Icon") end
+  check(not pt.recipeEmpty:IsShown(), "Rezeptliste nicht leer")
+
+  -- Suche
+  pt.edit:SetText("R13")
+  check(#pt.recipeList.data == 1 and pt.recipeList.data[1].recipe.name == "R13", "Suche R13 = 1 Treffer")
+  pt.edit:SetText("zzz")
+  check(#pt.recipeList.data == 0 and pt.recipeEmpty:IsShown(), "Suche ohne Treffer: Leertext")
+  pt.edit:SetText("")
+  check(#pt.recipeList.data == 4, "leere Suche = alle")
+
+  -- Nur online
+  pt.onlineCheck:SetChecked(true) pt.onlineCheck._scripts.OnClick(pt.onlineCheck)
+  check(pt.onlyOnline and #pt.crafterList.data == 2, "Nur online: 2 Handwerker")
+  check(#pt.recipeList.data == 4, "Nur online: jedes Rezept hat einen Online-Könner (eigener Char/Anna): ist " .. #pt.recipeList.data)
+  n.Sync.OnlineState = function() return false end
+  pt.Refresh()
+  check(#pt.recipeList.data == 2, "Nur online, Gilde offline: nur R10/R11 (eigener Char): ist " .. #pt.recipeList.data)
+  n.Sync.OnlineState = function(name) return name == "Anna" or name == "Carl" end
+  pt.onlineCheck:SetChecked(false) pt.onlineCheck._scripts.OnClick(pt.onlineCheck)
+  check(#pt.crafterList.data == 3 and #pt.recipeList.data == 4, "Nur online aus: alles wieder da")
+
+  -- Nur Lücken (höchstens 1 Könner)
+  pt.gapCheck:SetChecked(true) pt.gapCheck._scripts.OnClick(pt.gapCheck)
+  check(pt.gaps and pt.note:IsShown(), "Nur Lücken: Hinweis sichtbar")
+  check(#pt.recipeList.data >= 1, "Nur Lücken: Zeilen vorhanden")
+  local hasGap99 = false
+  for _, r in ipairs(pt.recipeList.data) do if r.recipe.name == "R99" then hasGap99 = true end end
+  check(hasGap99, "Nur Lücken: Katalog-Rezept ohne Könner (R99) dabei")
+  pt.gapCheck:SetChecked(false) pt.gapCheck._scripts.OnClick(pt.gapCheck)
+  check(not pt.gaps, "Lücken aus")
+
+  -- Kategorien
+  check(#pt.cats == 2 and pt.catBtn:IsShown(), "Kategorien aus db.catNames (Stoffe, Hosen), ist " .. #pt.cats)
+  pt.catBtn._scripts.OnClick(pt.catBtn)
+  check(pt.cat ~= nil and #pt.recipeList.data <= 3, "Kategorie wählt eine Gruppe")
+  pt.catBtn._scripts.OnClick(pt.catBtn) pt.catBtn._scripts.OnClick(pt.catBtn)
+  check(pt.cat == nil and #pt.recipeList.data == 4, "Kategorie 'Alle' nach Durchlauf")
+
+  -- Rezeptdetail mit Anfragen / Post
+  local g13
+  for _, r in ipairs(pt.recipeList.data) do if r.recipe.name == "R13" then g13 = r end end
+  pt.recipeList.box = pt.recipeList.box
+  pt.ShowDetail(g13.recipe)
+  check(pt.detailTitle:GetText():find("R13", 1, true) and pt.detailText:GetText():find("online", 1, true), "Detail: Name + Wer kann es")
+  check(pt.askButtons[1]._text == "Anfragen: Carl" or pt.askButtons[1]._text == "Anfragen: Anna", "Detail: Knopf Anfragen für Online-Könner: " .. tostring(pt.askButtons[1]._text))
+  local postBtn
+  for _, b in ipairs(pt.askButtons) do if b._text == "Per Post anfragen" then postBtn = b end end
+  check(postBtn and postBtn:IsShown(), "Detail: Knopf 'Per Post anfragen' für Offline-Könner")
+  -- Klick im Rezept öffnet das Detail
+  pt.edit:SetText("R13")
+  local rowClick = pt.recipeList.rows and pt.recipeList.rows[1] or (pt.recipeList.box and pt.recipeList.box.rows[1])
+  rowClick._scripts.OnClick(rowClick)
+  check(pt.current and pt.current.name == "R13", "Klick auf Rezeptzeile öffnet Detail")
+  pt.edit:SetText("")
+
+  -- Rezept-Icon nur mit API
+  C_TradeSkillUI = { GetRecipeInfo = function(id) if id == 10 then return { icon = 4242 } end return {} end }
+  pt.side.Select("Schneiderei")
+  local ic10, ic11
+  for _, r in ipairs(pt.recipeList.data) do
+    if r.recipe.name == "R10" then ic10 = r.icon end
+    if r.recipe.name == "R11" then ic11 = r.icon end
+  end
+  check(ic10 and ic10.file == 4242 and ic11 == nil, "Rezept-Icon nur, wenn die API es liefert")
+  C_TradeSkillUI = nil
+
+  -- Fehlende Icons: Initialbuchstabe
+  pt.side.Select("all")
+  local kt
+  for i, x in ipairs(pt.entries) do if x.name == "Kochen" then kt = pt.tiles[i] end end
+  check(kt and not kt.icon:IsShown() and kt.letter:IsShown() and kt.letter:GetText() == "K", "Beruf ohne Icon: Buchstabe 'K'")
+  check(n.UI.Initial("Äxte") == "Ä" and n.UI.Initial("") == "?", "Initial UTF-8 und Leerwert")
+  check(pt.tiles[1].icon:IsShown() and not pt.tiles[1].letter:IsShown(), "Beruf mit Icon: Symbol statt Buchstabe")
+
+  -- Online-Punkt-Zustände
+  check(n.UI.OnlineDot(true):find("33ff33") and n.UI.OnlineDot(false):find("808080") and n.UI.OnlineDot(nil):find("4d4d4d"), "Online-Punkt: online / offline / unbekannt")
+
+  -- Spaltenbreiten der Chars-Liste bei 600/860/1300 px (Blizzard-Liste proportional)
+  local bwin = n.Blizz.Peek()
+  if bwin then
+    for _, wpx in ipairs({ 600, 860, 1300 }) do
+      bwin:SetSize(wpx, 580)
+      for _, t in ipairs(bwin.tabs) do if t.ui.Layout then t.ui.Layout(wpx) end end
+      local cl = bwin.tabs[1].ui.list
+      check(cl and cl.head and #cl.headFs == 5, "Chars-Liste bei " .. wpx .. " px layoutet ohne Fehler")
+    end
+  end
+
+  -- Fallbacks ohne Template/Atlas
+  C_Texture = nil
+  templatesMissing = { UICheckButtonTemplate = true, UIPanelButtonTemplate = true }
+  local nf = fresh()
+  nf.DB().chars = {}
+  nf.ShowWindow("profs")
+  local wf = nf.Blizz.Peek() or nf.Flat.Peek()
+  check(wf ~= nil, "ohne Atlas/Check-/Button-Vorlage: Fenster baut")
+  templatesMissing = {}
+  C_Texture = { GetAtlasInfo = function() return nil end }
+
+  -- Leere DB
+  local ne = fresh()
+  ne.DB().chars = {} ne.DB().catalog = nil ne.DB().catNames = nil
+  ne.Sync.GuildEntries = function() return {} end
+  ne.ShowWindow("profs")
+  local we = ne.Blizz.Peek() or ne.Flat.Peek()
+  local pe
+  for _, t in ipairs(we.tabs) do if t.key == "profs" then pe = t.ui end end
+  pe.Refresh()
+  check(#pe.entries == 0 and pe.ovEmpty:IsShown() and pe.ovEmpty:GetText():find("Noch keine Berufe bekannt", 1, true), "leere DB: Leersatz statt Kacheln")
+  pe.Layout(600) pe.Layout(1300)
+  check(#pe.tiles == 0, "leere DB: keine Kacheln")
+  pe.ShowProf("Unbekannt")
+  check(pe.crafterEmpty:IsShown() and pe.recipeEmpty:IsShown(), "leere Berufsansicht: Leersätze")
 end
 
 print(string.format("%d Checks, %d Fehler", checks, fails))

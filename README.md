@@ -32,7 +32,7 @@ The Spike ist nur für das offizielle WoW Forever getestet.
 ## Bedienung
 
 - **Chars:** alle bekannten Chars mit Klasse, Level und Berufen.
-- **Berufe:** pro Beruf, wer ihn kann und wie hoch der Skill ist.
+- **Berufe:** Übersicht als Kacheln (Beruf, Anzahl Handwerker, davon online). Ein Klick auf eine Kachel oder links in der Seitenleiste öffnet den Beruf: oben die Handwerker, darunter die Rezepte mit Suche, „Nur online“ und „Nur Lücken“. Ein Klick auf ein Rezept zeigt, wer es kann. „Zurück“ führt zur Übersicht.
 - **Rezepte:** Suchfeld oben, darunter die Treffer. Ein Klick zeigt, wer das Rezept herstellen kann. „Anfragen“ bereitet eine Nachricht vor, die du selbst abschickst. The Spike sendet nie von allein.
 - **Patchnotes:** was in welcher Version neu ist.
 

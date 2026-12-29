@@ -4,6 +4,10 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.7.0", date = "29.12.2026", items = {
+    "Neu: Berufe als Kacheln, ein Klick zeigt Handwerker und Rezepte.",
+    "Neu: In der Berufsansicht Suche, „Nur online“ und „Nur Lücken“.",
+  } },
   { version = "0.6.0", date = "29.12.2026", items = {
     "Neu: Seitenleiste in den Tabs (Berufe, Rezepte, Filter bei den Chars).",
     "Neu: Einstellungen über das Zahnrad unten rechts, auch Fenstergröße.",

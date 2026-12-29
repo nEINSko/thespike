@@ -285,40 +285,6 @@ function UI.BuildCharsTab(panel, env)
   return tab
 end
 
--- ---------------------------------------------------------------- Tab Berufe
-function UI.BuildProfsTab(panel, env)
-  local tab = { filter = "all" }
-  local split = UI.NewSplit(panel, { itemH = 36, onSelect = function(key) tab.filter = key tab.Refresh() end })
-  tab.split, tab.side = split, split.side
-  local main = split.main
-  tab.list = env.NewList(main, {
-    rows = env.rows and env.rows.profs, top = 0, bottom = 0,
-    columns = {
-      { title = L.COL_PROFESSION .. " / " .. L.COL_CHAR, weight = 40, min = 150, w = 200 },
-      { title = L.COL_REALM, weight = 24, min = 90, w = 120 },
-      { title = L.COL_SKILL, weight = 18, min = 80, w = 110 },
-      { title = L.COL_RECIPES, weight = 18, min = 70, w = 110 },
-    },
-  })
-  if tab.list.Place then tab.list:Place(main, 0, 0) end
-  tab.empty = NewFont(main, "GameFontDisable", "CENTER")
-  tab.empty:SetPoint("CENTER", main, "CENTER", 0, 0)
-  tab.empty:SetText(L.NO_PROFS)
-
-  function tab.Refresh()
-    split.side.SetItems(UI.ProfSideItems())
-    tab.filter = split.side.selected or "all"
-    local rows = UI.ProfRows(tab.filter)
-    tab.list:SetData(rows)
-    tab.empty:SetShown(#rows == 0)
-  end
-  function tab.Layout(w)
-    split.Layout(w)
-    if tab.list.Layout then tab.list.Layout() end
-  end
-  return tab
-end
-
 -- ---------------------------------------------------------------- Tab Rezepte
 -- env: NewList, NewEdit(parent) -> edit, HookText(edit, fn), IsOpen()
 function UI.BuildRecipesTab(panel, env)
