@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.10.1 (29.12.2026)
+- Debug-Log zeigt weitere Messwerte für kommende Funktionen.
+
 ## 0.10.0 (29.12.2026)
 - Neuer Tab "Gilde": Online-Stand, Klassenfilter, Suche.
 - Neues Logo, auch am Minimap-Button.

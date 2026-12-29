@@ -209,6 +209,12 @@ ns.Commands.debug = function()
     for _, line in ipairs(ns.MeasureLines()) do P(line) end
   end
 
+  -- Messung 0.9.1
+  if ns.Measure091Lines then
+    P("|cffffd100" .. ns.L.MEAS091_SECTION .. "|r")
+    for _, line in ipairs(ns.Measure091Lines()) do P(line) end
+  end
+
   -- Gildensync
   if ns.Sync then
     for _, line in ipairs(ns.Sync.DebugLines()) do P(line) end

@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.10.1", date = "29.12.2026", items = {
+    "Debug-Log zeigt weitere Messwerte für kommende Funktionen.",
+  } },
   { version = "0.10.0", date = "29.12.2026", items = {
     "Neuer Tab \"Gilde\": Online-Stand, Klassenfilter, Suche.",
     "Neues Logo, auch am Minimap-Button.",

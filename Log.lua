@@ -290,6 +290,11 @@ function ns.BuildReport()
     for _, line in ipairs(ns.MeasureLines()) do add(S(line)) end
   end)
 
+  section(ns.L.MEAS091_SECTION, function()
+    if not ns.Measure091Lines then add("Messmodul nicht geladen.") return end
+    for _, line in ipairs(ns.Measure091Lines()) do add(S(line)) end
+  end)
+
   section("Gilde-Dashboard", function()
     if not ns.Roster then add("Roster-Modul nicht geladen.") return end
     for _, line in ipairs(ns.Roster.DebugLines()) do add(S(line)) end

@@ -166,7 +166,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 24, "TOC hat 24 Lua-Dateien, hat " .. #toc)
+check(#toc == 25, "TOC hat 25 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -607,7 +607,7 @@ end
 check(rep:find("Addon%-Version: ") and rep:find("WOW_PROJECT_ID") and rep:find("Realm%-Fallback aktiv: JA"), "Bericht: Version, Projekt-ID, Realm-Fallback")
 check(rep:find("Fensterstil: aktiv") and rep:find("Blizzard%-Bau:"), "Bericht: Fensterstil/Blizzard-Bau")
 check(rep:find("Minimap%-Button sichtbar: ja") and rep:find("Sync: aus") or rep:find("Sync: an"), "Bericht: Optionen")
-check(#nr.BuildReport() < 8000, "Bericht < 8000 Zeichen")
+check(#nr.BuildReport() < 12000, "Bericht < 12000 Zeichen")
 
 -- Bericht bei gefüllter DB (Scan + Gildendaten + Sync-Zustand)
 local nf = fresh()
@@ -1553,7 +1553,7 @@ do
   check(rep:find("GetRecipeSchematic=ja", 1, true) and rep:find("GetTradeSkillNumReagents=nein", 1, true), "Zutaten: Existenzzeilen")
   local m = n1.DB().measure and n1.DB().measure.reagents
   check(m and #m.lines <= 20 and #m.lines == 6, "Zutaten: gespeicherte Zeilen <= 20, ist " .. tostring(m and #m.lines))
-  check(calls == 6, "Zutaten: max. 3+3 Beispielrezepte (12 gesamt-Grenze), Aufrufe " .. calls)
+  check(calls == 9, "Zutaten: 3+3 Beispielrezepte + 3 ungelernte der Planer-Messung (0.10.1), Aufrufe " .. calls)
   local before = calls
   n1.frame._scripts.OnEvent(n1.frame, "TRADE_SKILL_LIST_UPDATE") adv(0.5)
   n1.frame._scripts.OnEvent(n1.frame, "TRADE_SKILL_SHOW") adv(0.5)
@@ -1724,6 +1724,19 @@ do
     local ok, perr = pcall(chunk, { check = check, fresh = fresh, toc = toc, loadfile_ = loadfile_,
       installBlizzFuncs = installBlizzFuncs, installXML = installXML })
     check(ok, "mock_measure Lauf: " .. tostring(perr))
+  end
+end
+
+-- ================= v0.10.1: Messung Rezept-Planer (eigene Datei) =================
+do
+  local fh = assert(io.open(ROOT .. "/tests/mock_measure091.lua", "rb"))
+  local src = fh:read("a") fh:close()
+  local chunk, err = _G.load(src, "@tests/mock_measure091.lua")
+  check(chunk ~= nil, "mock_measure091 laden: " .. tostring(err))
+  if chunk then
+    local ok, perr = pcall(chunk, { check = check, fresh = fresh, toc = toc, loadfile_ = loadfile_,
+      installBlizzFuncs = installBlizzFuncs, installXML = installXML })
+    check(ok, "mock_measure091 Lauf: " .. tostring(perr))
   end
 end
 
