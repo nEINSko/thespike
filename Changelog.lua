@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.8.2", date = "29.12.2026", items = {
+    "Debug-Log zeigt mehr Messwerte für kommende Funktionen.",
+  } },
   { version = "0.8.1", date = "29.12.2026", items = {
     "Debug-Log: Zutaten-Messung korrigiert.",
   } },

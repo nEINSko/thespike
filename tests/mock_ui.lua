@@ -166,7 +166,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 21, "TOC hat 21 Lua-Dateien, hat " .. #toc)
+check(#toc == 22, "TOC hat 22 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -1725,6 +1725,19 @@ do
   local s6 = sumLine(n6.BuildReport())
   check(s6 and s6:find("Zutaten-API:", 1, true), "Zutaten: leere DB hat Zusammenfassungszeile: " .. tostring(s6))
   C_TradeSkillUI, GetProfessions, GetProfessionInfo = nil, nil, nil
+end
+
+-- ================= v0.8.2: Messung (eigene Datei) =================
+do
+  local fh = assert(io.open(ROOT .. "/tests/mock_measure.lua", "rb"))
+  local src = fh:read("a") fh:close()
+  local chunk, err = _G.load(src, "@tests/mock_measure.lua")
+  check(chunk ~= nil, "mock_measure laden: " .. tostring(err))
+  if chunk then
+    local ok, perr = pcall(chunk, { check = check, fresh = fresh, toc = toc, loadfile_ = loadfile_,
+      installBlizzFuncs = installBlizzFuncs, installXML = installXML })
+    check(ok, "mock_measure Lauf: " .. tostring(perr))
+  end
 end
 
 print(string.format("%d Checks, %d Fehler", checks, fails))

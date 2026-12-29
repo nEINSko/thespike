@@ -274,6 +274,11 @@ function ns.BuildReport()
     for _, line in ipairs(ns.ReagentLines()) do add(S(line)) end
   end)
 
+  section(ns.L.MEAS_SECTION, function()
+    if not ns.MeasureLines then add("Messmodul nicht geladen.") return end
+    for _, line in ipairs(ns.MeasureLines()) do add(S(line)) end
+  end)
+
   section("Sync", function()
     if not Sync then add("Sync-Modul nicht geladen.") return end
     for _, line in ipairs(Sync.DebugLines()) do add(S(line)) end

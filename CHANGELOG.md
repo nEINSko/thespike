@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.8.2 (29.12.2026)
+- Debug-Log zeigt mehr Messwerte für kommende Funktionen.
+
 ## 0.8.1 (29.12.2026)
 - Debug-Log: Zutaten-Messung korrigiert.
 
