@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.8.5", date = "29.12.2026", items = {
+    "Das Addon sendet nichts, solange der Chat gesperrt ist (z. B. in Instanzen).",
+  } },
   { version = "0.8.4", date = "29.12.2026", items = {
     "Behoben: Berufe wurden nicht erkannt, wenn ein Berufsplatz leer war.",
   } },

@@ -1099,7 +1099,7 @@ function Sync.DebugLines()
   lines[#lines + 1] = "Peers: " .. Sync.PeerCount() .. " | Fremde Sets: " .. Sync.GuildCount() .. " | Queue: " .. Comm.QueueLength()
     .. " | offene Anfragen: " .. pending .. "/" .. #st.want .. " wartend | Roster: " .. roster.count
   lines[#lines + 1] = "Gesendet: " .. Comm.stats.sent .. " (CTL " .. Comm.stats.viaCTL .. ", direkt " .. Comm.stats.viaDirect
-    .. ", verworfen " .. Comm.stats.dropped .. ", Wiederholungen " .. Comm.stats.retried .. ") | Empfangen: " .. stats.recv
+    .. ", verworfen " .. Comm.stats.dropped .. ", Wiederholungen " .. Comm.stats.retried .. ", pausiert " .. Comm.stats.paused .. ") | Empfangen: " .. stats.recv
     .. " | Sets gespeichert: " .. stats.sets .. " | Eigenes Echo: " .. stats.echo .. " | verworfen: " .. stats.rejected
   if ns.Update then lines[#lines + 1] = ns.Update.Line() end
   local gt = guildTable(false)

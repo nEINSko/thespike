@@ -403,6 +403,49 @@ T.api.SendAddonMessage = function() T.thr = (T.thr or 0) + 1 return 3 end
 for _ = 1, 100 do on(T, T.ns.Comm.Tick, 0.1) end
 check(T.thr and T.thr >= 1 and T.thr < 20, "Drosselantwort: wenige Wiederholungen statt Dauerfeuer: " .. tostring(T.thr))
 
+-- ---------------------------------------------------------------- v0.8.5: Senden pausiert bei Chat-Sperre
+do
+  local SECRET = {}
+  local function lockClient(nm, api)
+    local L = newClient(nm, { noCtl = true, isolated = true })
+    fireEv(L, "PLAYER_ENTERING_WORLD")
+    L.api.InChatMessagingLockdown = api
+    on(L, function() for i = 1, 5 do L.ns.Comm.Send("GUILD", nil, "H:1:p" .. i, "NORMAL") end end)
+    return L
+  end
+  local function ticks(L, n) for _ = 1, n do on(L, L.ns.Comm.Tick, 0.1) end end
+
+  local A = lockClient("LockA", nil)
+  local qa = on(A, A.ns.Comm.QueueLength)
+  ticks(A, 3)
+  check(qa >= 5 and #A.direct >= 5 and on(A, A.ns.Comm.QueueLength) == 0, "0.8.5(a): API fehlt -> sendet wie bisher (" .. #A.direct .. ")")
+
+  local state = true
+  local B = lockClient("LockB", function() return state end)
+  local qb = on(B, B.ns.Comm.QueueLength)
+  local b0 = #B.direct
+  ticks(B, 30)
+  local qb2 = on(B, B.ns.Comm.QueueLength)
+  check(#B.direct == b0 and qb2 >= qb, "0.8.5(b): Sperre true -> nichts gesendet, Queue bleibt erhalten (" .. qb .. " -> " .. qb2 .. ", Sync-Timer dürfen nachlegen)")
+  check(B.ns.Comm.stats.retried == 0 and B.ns.Comm.stats.dropped == 0 and B.ns.Comm.stats.failed == 0 and (B.ns.Comm.stats.paused or 0) >= 30, "0.8.5(b): keine Retries/Verluste, paused gezählt: " .. tostring(B.ns.Comm.stats.paused))
+  local nl = 0 for _, e in ipairs(B.ns.logRing) do if e.text:find("Senden pausiert", 1, true) then nl = nl + 1 end end
+  check(nl == 1, "0.8.5(b): nur eine Logzeile beim Wechsel (" .. nl .. ")")
+  state = false
+  ticks(B, 3)
+  check(#B.direct >= b0 + qb2 and on(B, B.ns.Comm.QueueLength) == 0, "0.8.5(c): Sperre false -> Queue abgearbeitet (" .. (#B.direct - b0) .. " von " .. qb2 .. ")")
+
+  local D = lockClient("LockD", function() error("kaputt") end)
+  ticks(D, 3)
+  check(#D.direct >= 5 and on(D, D.ns.Comm.QueueLength) == 0 and #D.ns.Comm.errors == 0, "0.8.5(d): API wirft Fehler -> sendet, kein Fehler")
+
+  _G.issecretvalue = function(v) return v == SECRET end
+  local E = lockClient("LockE", function() return SECRET end)
+  local qe = on(E, E.ns.Comm.QueueLength)
+  ticks(E, 10)
+  _G.issecretvalue = nil
+  check(#E.direct == 0 and on(E, E.ns.Comm.QueueLength) == qe and #E.ns.Comm.errors == 0, "0.8.5(e): Secret -> gesperrt, kein Fehler")
+end
+
 -- ---------------------------------------------------------------- v0.5.3: voller Charname, Online-Status
 do
   local saved = {}

@@ -23,7 +23,7 @@ local queues = { ALERT = {}, NORMAL = {}, BULK = {} }
 local timers = {}
 local clock = 0
 local tokens, lastRefill = BURST, 0
-local stats = { sent = 0, viaCTL = 0, viaDirect = 0, dropped = 0, retried = 0, tooLong = 0, failed = 0 }
+local stats = { sent = 0, viaCTL = 0, viaDirect = 0, dropped = 0, retried = 0, tooLong = 0, failed = 0, paused = 0 }
 local errors = {}
 Comm.stats, Comm.errors = stats, errors
 Comm.BURST, Comm.REFILL, Comm.MAX_LEN = BURST, REFILL, MAX_LEN
@@ -215,7 +215,28 @@ local function Dispatch(m)
   return "fail"
 end
 
+-- true, wenn der Client Addon-Chat gerade sperrt (Instanz/Raid/Lockdown).
+-- API fehlt oder wirft: nicht gesperrt. Geheimer Rückgabewert: gesperrt. Sonst nur `== true`.
+function Comm.Locked()
+  local fn = ns.Resolve("C_ChatInfo.InChatMessagingLockdown")
+  if type(fn) ~= "function" then return false end
+  local ok, res = pcall(fn)
+  if not ok then return false end
+  if Comm.Secret(res) then return true end
+  return res == true
+end
+
+local wasLocked = false
 function Comm.Pump()
+  local locked = Comm.Locked()
+  if locked ~= wasLocked then
+    wasLocked = locked
+    if ns.Log then ns.Log("INFO", locked and "Chat gesperrt: Senden pausiert" or "Chat frei: Senden läuft weiter") end
+  end
+  if locked then
+    stats.paused = stats.paused + 1
+    return
+  end
   tokens = math.min(BURST, tokens + (clock - lastRefill) * REFILL)
   lastRefill = clock
   while tokens >= 1 do

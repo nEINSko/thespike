@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.8.5 (29.12.2026)
+- Das Addon sendet nichts, solange der Chat gesperrt ist (z. B. in Instanzen).
+
 ## 0.8.4 (29.12.2026)
 - Behoben: Berufe wurden nicht erkannt, wenn ein Berufsplatz leer war.
 
