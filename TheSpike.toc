@@ -1,6 +1,8 @@
 ## Interface: 16001
 ## Title: The Spike
-## Notes: Gildenübersicht: Chars, Berufe und Rezepte, per Gildensync mit anderen Mitgliedern geteilt
+## Notes: Gilden-Addon: Chars, Berufe und Rezepte deiner Gilde. Wer kann was herstellen?
+## Notes-deDE: Gilden-Addon: Chars, Berufe und Rezepte deiner Gilde. Wer kann was herstellen?
+## X-License: All Rights Reserved
 ## Author: Klausi Combat
 ## Version: 0.5.4
 ## SavedVariables: TheSpikeDB

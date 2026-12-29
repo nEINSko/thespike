@@ -13,6 +13,7 @@ ignore:
   - build.py
   - build.sh
   - VERSION
+  - DEVELOPMENT.md
   - .luacheckrc
   - .github
   - .gitignore

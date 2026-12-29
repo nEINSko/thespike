@@ -1,180 +1,82 @@
-# The Spike – Gilden-Addon v0.4.2
+# The Spike
 
-Erfasst pro Char Basisdaten, Berufe und gelernte Rezepte und teilt sie per **Gildensync** mit Gildenmitgliedern, die The Spike ebenfalls haben.
-Ziel-Client: WoW Forever (Patch 1.60.1, `## Interface: 16001`). Defensiv programmiert: fehlende APIs
-führen zu einer Chat-Meldung, nicht zu einem Lua-Fehler.
+Gilden-Addon für WoW Forever: Sieh, welche Chars, Berufe und Rezepte deine Gilde hat, und finde schnell, wer dir etwas herstellen kann.
+
+## Was kann The Spike?
+
+- Zeigt die Chars und Berufe aller Gildenmitglieder, die The Spike auch haben.
+- Rezeptsuche „Wer kann das herstellen?“: Du siehst sofort, wer das Rezept kennt und wer gerade online ist.
+- Anfragen per Flüstern vorbereiten, bei Offline-Spielern auch per Post (ab Version 0.5.4).
+- Lücken: Rezepte, die in deiner Gilde niemand (oder nur eine Person) kann.
+- Patchnotes direkt im Spiel.
+- Ruhiger Modus: The Spike schreibt nichts in den Chat.
 
 ## Installation
-**Mit WowUp (empfohlen):** WowUp → „Addons“ → „Install from URL“ → `https://github.com/nEINSko/thespike` einfügen. WowUp nimmt das ZIP aus dem neuesten GitHub-Release.
 
-**Manuell:**
-1. `TheSpike-<version>.zip` entpacken. Der Ordner `TheSpike` kommt nach
-   `<WoW-Ordner>/Interface/AddOns/` (Ergebnis: `.../AddOns/TheSpike/TheSpike.toc`).
-2. Spiel starten, im Charakterbildschirm unter „AddOns“ aktivieren (ggf. „Load out of date AddOns“).
-3. Im Spiel `/spike` eingeben.
-4. Falls der Client das Addon nicht lädt: probehalber `TheSpike_Forever.toc` verwenden
-   (`TheSpike.toc` löschen, Forever-Datei in `TheSpike.toc` umbenennen) und `/spike debug` melden.
+**Mit WowUp (empfohlen):**
+1. WowUp ab Version 2.24 starten und oben den Forever-Client wählen.
+2. Auf „Addons“ gehen und „Install from URL“ wählen.
+3. `https://github.com/nEINSko/thespike` einfügen und bestätigen.
+4. Fertig. Updates kommen danach automatisch.
 
-Daten liegen in `WTF/Account/<ACCOUNT>/SavedVariables/TheSpikeDB.lua` (account-weit).
+**Von Hand:** Lade unter „Releases“ das neueste ZIP herunter. Kopiere den Ordner `TheSpike` aus dem ZIP nach `Interface/AddOns` in deinem WoW-Ordner.
 
-## Befehle
+The Spike ist nur für das offizielle WoW Forever getestet.
+
+## Die ersten Schritte
+
+1. Tippe `/spike` oder klicke auf den Minimap-Button. Das Fenster öffnet sich.
+2. Öffne einmal jeden deiner Berufe, damit The Spike deine Rezepte kennt.
+3. Die Gildenmitglieder siehst du, sobald sie The Spike auch haben und online waren. Der Abgleich dauert ein bis zwei Minuten.
+
+## Bedienung
+
+- **Chars:** alle bekannten Chars mit Klasse, Level und Berufen.
+- **Berufe:** pro Beruf, wer ihn kann und wie hoch der Skill ist.
+- **Rezepte:** Suchfeld oben, darunter die Treffer. Ein Klick zeigt, wer das Rezept herstellen kann. „Anfragen“ bereitet eine Nachricht vor, die du selbst abschickst. The Spike sendet nie von allein.
+- **Patchnotes:** was in welcher Version neu ist.
+
+**Nur Lücken:** Zeigt Rezepte, die in deiner Gilde niemand oder nur eine Person kann. Es zählen nur Rezepte, die du selbst im Berufsfenster gesehen hast.
+
+**Anfragen:** Ist der Handwerker online, flüsterst du ihn mit einer fertigen Vorlage an. Ist er offline, bereitet „Per Post anfragen“ einen höflichen Brief vor. Du schickst ihn selbst ab, es werden nie Gold oder Gegenstände angehängt.
+
+**Fehler melden:** Unten im Fenster gibt es den Knopf „Debug-Log“.
+
 | Befehl | Wirkung |
 |---|---|
-| `/spike status` | Version, Zahl der Chars, aktueller Char, letzter Scan |
-| `/spike chars` | alle gespeicherten Chars mit Berufen und Rezeptzahl |
-| `/spike find <Text>` | Fenster auf Tab Rezepte mit Suchbegriff |
-| `/spike` | Hauptfenster öffnen/schließen |
-| `/spike minimap` | Minimap-Button aus-/einblenden |
-| `/spike debug` | Clientversion und welche APIs vorhanden sind |
-| `/spike patchnotes` (auch `/spike neu`) | öffnet den Tab Patchnotes |
-| `/spike log` | öffnet das Debug-Log-Fenster (fertig markiert, Strg+C) |
-| `/spike quellen` | Messung: Herkunftszahlen der Rezepte (Berufe vorher öffnen), steht auch im Debug-Log |
-| `/spike ruhig [an|aus]` | Ruhiger Modus (Standard an): keine Routinezeilen im Chat |
+| `/spike` oder `/ts` | Fenster öffnen oder schließen |
+| `/spike sync` | Abgleich mit der Gilde anstoßen und Status zeigen |
+| `/spike log` | Debug-Log zum Kopieren öffnen |
+| `/spike ruhig` | Ruhigen Modus an- oder ausschalten |
+| `/spike patchnotes` | Patchnotes öffnen |
 
-## Bedienung (v0.4)
-- Fenster: `/spike` oder Linksklick auf den Minimap-Button. Verschiebbar (ziehen), Position wird gespeichert, ESC oder X schließt.
-- Tab **Chars**: alle gespeicherten Chars (Klasse in Klassenfarbe, Level, Gilde, Berufe mit Skill, Stand).
-- Tab **Berufe**: pro Beruf die Chars mit Skill (bester zuerst) und Rezeptzahl.
-- Tab **Rezepte**: Suchfeld (Rezeptname oder Teil davon), Trefferliste „Rezept → wer kann es“. Klick = Details unten, Mouseover = Rezept-Tooltip (Fallback: Name + Beruf).
-- **Wer kann das herstellen?** (v0.5): Rezept anklicken, unten stehen alle Könner (eigene + Gilde) mit online/offline, Skill und Alter der Daten, online zuerst. Der Knopf „Anfragen“ öffnet das Flüsterfeld mit einer Vorlage – gesendet wird nie automatisch. Offline: Hinweis und Name zum Kopieren; fehlt das Flüsterfeld, erscheint der Text in einem Kopierfeld.
-- **Anfragen per Post** (v0.5.4): Ist ein Könner offline, heißt der Knopf „Per Post anfragen“. The Spike bereitet einen höflichen Brief vor (Empfänger, Betreff, Text). Ist ein Briefkasten offen, wird er sofort ausgefüllt; sonst zeigt ein Kopierfeld den Text, und nach dem Öffnen eines Briefkastens füllt der Knopf „Brief ausfüllen“ (10 Minuten gültig) ihn aus. „Text kopieren“ zeigt nur den Text. The Spike füllt nur aus und sendet nie, hängt nie Gold oder Gegenstände an.
-- **Rezepte-Tab (Kurzanleitung)**: Tippe einen Rezeptnamen oder einen Teil davon ins Suchfeld. In der Liste steht, welche Chars es können. Klick auf ein Rezept zeigt unten alle Könner mit online/offline; „Anfragen“ bereitet eine Flüsternachricht vor, die du selbst abschickst. „Nur Lücken“ zeigt Rezepte, die in der Gilde niemand oder nur eine Person herstellen kann (ganz oben: die keiner kann). Es zählen nur Rezepte, die du selbst im Berufsfenster gesehen hast. Ist die Liste leer, öffne zuerst deine Berufe im Spiel.
-- **Lücken** (v0.5): Schalter „Nur Lücken“ im Rezepte-Tab zeigt Rezepte, die 0 oder 1 Char kann (0 rot, 1 gelb). Es zählen nur Rezepte, die du selbst im Berufsfenster gesehen hast (lokaler Katalog, max. 3000, nie per Sync gesendet).
-- **/spike quellen** (v0.5): reine Messung der Rezept-Herkunft (Zahlenwerte roh, ohne Deutung); gleiche Zeilen im Debug-Log unter „Rezept-Herkunft“.
-- Listen: Mausrad oder Scrollbar rechts.
-- Minimap-Button: ziehen verschiebt ihn um die Minimap; `/spike minimap` blendet ihn aus/ein.
-- Einstellungen in `TheSpikeDB.settings` (Fensterposition, Minimap); `DB_VERSION` bleibt 1.
-- `/spike find <Text>` öffnet das Fenster auf dem Rezepte-Tab mit Suchbegriff; `/spike status`, `/spike chars`, `/spike debug` bleiben.
+## Datenschutz
 
-### Rezepte erfassen
-Rezepte werden nur gespeichert, wenn du das **eigene** Berufsfenster öffnest: **jeden Beruf einmal öffnen** (Haupt- und Sekundärberufe, bei Unterkategorien reicht ein Öffnen). Der moderne Client lädt die Rezeptdaten oft verzögert; The Spike scannt deshalb nach dem Öffnen bis zu dreimal nach (0,3 s, 1 s, 2,5 s) und zusätzlich bei den Events `TRADE_SKILL_LIST_UPDATE`, `TRADE_SKILL_DATA_SOURCE_CHANGED` und `NEW_RECIPE_LEARNED` (gebündelt, ca. 0,2 s). Leere Scans überschreiben nie vorhandene Daten; verlinkte/Gilden-Berufsfenster werden ignoriert. Im Chat erscheint „<Beruf>: N Rezepte gespeichert“.
+- **Geteilt wird:** Charname, Klasse, Level, Berufe und Rezepte.
+- **Mit wem:** nur mit Mitgliedern deiner Gilde, die The Spike auch haben. Das läuft über unsichtbare Addon-Nachrichten. Es gibt keinen Server und im Chat ist nichts zu sehen.
+- **Nicht geteilt wird:** keine Accountdaten, kein Gold, keine Chatinhalte.
+- **Abschalten:** Schalter „Sync aktiv“ im Fenster.
 
-`/spike debug` zeigt knapp: aktiver Rezept-Pfad (modern/classic), je Gruppe welche Events der Client kennt (`ok` / `NEIN` / `?`), letzter Scan (Beruf, Anzahl, Quelle, Auslöser, Alter), Anzahl Chars/Rezepte, CharKey und ob `GetRealmName` leer ist (Fallback-Realm), aktiver Fensterstil und ggf. der Fehlertext eines gescheiterten Blizzard-Baus.
+## Häufige Fragen
 
-### Realm-Hinweis
-Liefert `GetRealmName()` in Forever einen leeren Namen, lautet der Char-Key `Forever-<Name>` (`ns.REALM_FALLBACK`). Alte Keys der Form `-Name` werden beim Laden migriert.
+**Ich sehe niemanden aus meiner Gilde.**
+Ihr braucht beide The Spike, mindestens Version 0.5.1, und müsst beide einmal online gewesen sein. Tippe dann `/spike sync`.
 
-### Tests
-`PYTHONPATH=<lupa-Pfad> python3 tests/run_tests.py` – Syntaxcheck aller Lua-Dateien und Mock-Lauf (Fake-`CreateFrame`: Fenster, Tabs, Suche, Scrollen, Minimap, leere DB, fehlende Templates) für beide TOCs. Tests sind nicht im ZIP.
+**Meine Rezepte sind leer.**
+Öffne einmal jeden deiner Berufe im Spiel.
 
-### Nur im Spiel testbar
-Optik (Rahmen, Schriftgrößen, Spaltenbreiten, abgeschnittene Texte), Scrollen/Slider-Gefühl, Minimap-Button (Position, Ziehen, Icon/Rahmen), Tooltips (Spell-/Enchant-Hyperlink für Rezept-IDs), Suchfeld (Fokus/ESC), Klassenfarben/-namen, Verhalten von `GetRealmName` in Forever.
+**Wie melde ich einen Fehler?**
+Klicke im Fenster auf „Debug-Log“ und drücke Strg+C. Füge den Text mit Strg+V im Gildenchat oder hier auf GitHub unter „Issues“ ein.
 
-## Teststeps für Spieler
-1. Einloggen: Chatmeldung „The Spike: v0.4.0 geladen“. `/spike chars` zeigt den Char mit Berufen.
-2. Berufsfenster öffnen (jeden Beruf einzeln, Verzauberkunst ggf. extra). Erwartet:
-   „<Beruf>: N Rezepte gespeichert (…)“. Dann `/spike status` und `/spike find <Teil eines Rezeptnamens>`.
-3. `/spike debug` ausführen und die Ausgabe (Zeilen „Vorhanden“/„Fehlt“) an den Entwickler schicken.
-4. Bei Warnung „Hinweis: …“: Text melden, plus die `/dump`-Ausgaben unten.
-## Fehler melden
+**Ein Mitglied steht als offline da, obwohl es online ist.**
+Das passiert nur bei Version 0.5.2 oder älter. Ab 0.5.3 ist es behoben, bitte aktualisieren.
 
-1. Im Fenster unten links auf **Debug-Log** klicken (oder `/spike log`).
-2. Der Text ist schon markiert: **Strg+C** drücken.
-3. Im Chat/Forum mit **Strg+V** einfügen und abschicken.
+## Mitmachen und Lizenz
 
-Das Log enthält Version, Client, Chars, APIs, Scan- und Sync-Status und die letzten Ereignisse, keine Chatnachrichten anderer Spieler. Im Ruhigen Modus (Standard) schreibt The Spike sonst nichts in den Chat.
+Fehler und Ideen gern unter „Issues“ auf GitHub melden.
 
-5. `/reload` oder Ausloggen, danach `/spike chars`: Daten müssen erhalten bleiben.
+**Lizenz:** Alle Rechte vorbehalten. Du darfst The Spike gern mit deiner Gilde nutzen. Für Weitergabe oder Änderungen frag bitte vorher.
 
-### /dump-Befehle zum Prüfen der APIs
-```
-/dump GetBuildInfo()
-/dump WOW_PROJECT_ID
-/dump GetProfessions
-/dump GetProfessions()
-/dump GetProfessionInfo(1)
-/dump C_TradeSkillUI
-/dump C_TradeSkillUI.GetAllRecipeIDs
-/dump GetNumSkillLines()
-/dump GetNumTradeSkills
-/dump GetCraftInfo
-/dump C_ChatInfo and C_ChatInfo.SendAddonMessage
-/dump ChatThrottleLib
-```
-Mit offenem Berufsfenster zusätzlich:
-```
-/dump GetTradeSkillLine()
-/dump GetNumTradeSkills()
-/dump GetTradeSkillInfo(2)
-/dump GetTradeSkillRecipeLink(2)
-/dump C_TradeSkillUI.GetAllRecipeIDs()
-/dump C_TradeSkillUI.GetRecipeInfo(<ID aus der Liste>)
-```
-Mit offenem Verzauberer-Fenster (Craft-API):
-```
-/dump GetNumCrafts()
-/dump GetCraftInfo(1)
-/dump GetCraftDisplaySkillLine()
-```
-`/dump X` mit Ausgabe `nil` heißt: API existiert in diesem Client nicht.
+**Danke** an DonCoohd für das MIT-lizenzierte Addon [Guildon](https://github.com/WoW-Forever-Addons/guildon), das die Anregung für den Fensteraufbau gegeben hat.
 
-## Datenstruktur (`TheSpikeDB`)
-```
-TheSpikeDB = { version = 1, chars = {
-  ["Realm-Name"] = { class, race, level, guild, updated = <unix>,
-    professions = { { name, skill, max }, ... },
-    recipes = { [Berufsname] = { [recipeID] = "Name" } } } },
-  catalog = { [Berufsname] = { [recipeID] = { name, src = sourceType, cat = categoryID, t = Zähler } } } } -- v0.5, nur lokal, additiv
-```
-Hinweis: Bei der Classic-API wird die ID aus dem Rezept-Link gelesen (Spell-/Enchant-ID);
-liefert der Client keinen Link, wird das Rezept übersprungen (`/spike debug` zeigt die Anzahl).
-
-## Aufbau
-- `Core.lua` – Namespace, DB-Init, Event-Dispatch (`ns.On`), Char-Basisdaten. Name an EINER Stelle: `ns.DISPLAY_NAME`/`ns.DB_GLOBAL`.
-- `Scan.lua` – Berufe- und Rezept-Scan (neue API, Classic-Fallback, Craft-API).
-- `Log.lua` – Ringpuffer und Debug-Bericht; `UI/LogWindow.lua` – Log-Fenster.
-- `UI/Slash.lua` – Slash-Befehle (`ns.Commands` erweiterbar).
-- `Locale.lua` – alle Texte (Deutsch) in `ns.L`.
-- `Data.lua` – Datenquelle `ns.GetAllChars()` (UI liest nur darüber; später auch fremde Chars), Indizes, Suche, `ns.Settings()`.
-- `UI/MainWindow.lua` – Fenster, Tabs, eigene Listen (Zeilen-Pool + Slider, keine Blizzard-Scroll-Templates).
-- `UI/Minimap.lua` – Minimap-Button ohne Libs.
-- Später: `Sync.lua` (SendAddonMessage GUILD, ChatThrottleLib, max. 255 Zeichen), Fenster-UI.
-
-## Release erstellen (GitHub)
-1. **Patchnotes zuerst:** `CHANGELOG.md` (einzige Quelle, Markdown) oben um die neue Version ergänzen: `## 0.4.3 (TT.MM.JJJJ)` und 1-4 Punkte `- ...`, je höchstens 80 Zeichen, Alltagssprache für Spieler, keine Fachbegriffe, Fehler als „Behoben: ...“. Skript und Tests lehnen alles andere ab.
-2. Dann `python3 tools/gen_changelog.py`: erzeugt `Changelog.lua` (mitcommitten; die GitHub-Action führt kein `build.py` aus. `--check` prüft nur). Der Packager nutzt `CHANGELOG.md` danach auch als Text der GitHub-Release-Seite (`.pkgmeta`: `manual-changelog`).
-3. Zuletzt Version in `VERSION` erhöhen und in beiden `*.toc` bei `## Version:` angleichen (der Packager ändert die TOC nicht). Tests prüfen: oberste Version in `CHANGELOG.md` = `VERSION` = TOCs.
-4. Committen, annotierten Tag setzen und pushen:
-   `git tag -a v<version> -m "v<version>"` und `git push origin main v<version>`
-5. Die Action `.github/workflows/release.yml` packt mit BigWigsMods/packager das ZIP (`TheSpike-v<version>-forever.zip`)
-   plus `release.json` und legt das GitHub-Release an. Voraussetzung: Repo-Einstellung „Workflow permissions“ = Read and write.
-Der Workflow bricht ab, wenn Tag, `VERSION` und TOC-Version nicht übereinstimmen.
-Umbenennen betrifft: Ordner/`*.toc`-Namen, `## Title`, `## SavedVariables`, `ns.DISPLAY_NAME`, `ns.DB_GLOBAL`, `NAME` in `build.py`, `package-as` in `.pkgmeta`, `SLASH_`-Konstanten.
-
-## Lokal bauen
-`./build.sh` (oder `python3 build.py`) → `dist/TheSpike-<version>.zip` mit `TheSpike/` im Root (nur zum lokalen Testen).
-Version steht in der Datei `VERSION` und wird beim Bauen in die TOCs im ZIP geschrieben.
-Prüfen: `luacheck .` (falls installiert, Konfiguration `.luacheckrc`), sonst `luac -p *.lua UI/*.lua`.
-
-## Fensterstil (v0.3)
-- **Blizzard** (Standard, wenn der Client alle Templates hat): ButtonFrameTemplate, Reiter unter dem Fenster, SearchBoxTemplate, ScrollBox-Liste, Größe per Griff unten rechts veränderbar (600x380 bis 1300x900), Position/Größe werden gespeichert, ESC schließt.
-- **Einfach**: das flache v0.2-Fenster; automatischer Fallback, wenn Templates fehlen oder der Bau fehlschlägt (eine Chatzeile pro Session).
-- Umschalten: `/spike stil blizzard|einfach`, Button im einfachen Fenster, Checkbox „Einfacher Stil“ unten im Blizzard-Fenster. `/spike reset` setzt Position/Größe zurück.
-- Klassen-Icons nur, wenn der Atlas `classicon-<klasse>` existiert (sonst Klassenfarbe); Berufsicons aus `GetProfessionInfo`.
-- Realm: leeres `GetRealmName()` -> zuletzt bekannter Realm, sonst `Forever`; ein später bekannter Realm führt den Platzhalter-Eintrag ohne Duplikat zusammen.
-
-## Danksagung
-Das Vorgehen für den Blizzard-Look (Template-Vorabprüfung per `C_XMLUtil.GetTemplateInfo`, Reiter unter dem Rahmen, ScrollBox-Liste, Fallback auf ein flaches Fenster) ist dem MIT-lizenzierten Addon [Guildon](https://github.com/WoW-Forever-Addons/guildon) von DonCoohd abgeschaut. Der Code ist eigener Code, nichts wurde wörtlich übernommen.
-
-## Gildensync (v0.4)
-Kein Server: The Spike tauscht Daten über Addon-Nachrichten im **Gildenkanal** und per **Flüstern** (unsichtbar im Chat) mit anderen Gildenmitgliedern aus, die The Spike haben.
-
-**Was wird geteilt:** Charname (mit Realm-Schlüssel), Klasse, Rasse, Level, Gildenname, Berufe mit Skill und die Rezept-IDs je Beruf. **Nichts** sonst (keine Items, Gold, Positionen). Nichts geht an Spieler außerhalb der Gilde; Nachrichten werden nur von Gildenmitgliedern angenommen. Ohne Gilde passiert nichts. Ausschalten: Haken „Sync aktiv“ im Fenster oder `/spike sync aus` (dann wird nichts gesendet oder angenommen).
-
-**Anzeige:** Tab Chars hat die Spalte „Quelle“ (eigen / von <Name>), Tooltip „Gesynct von <Name>, vor 2 h“. Rezeptsuche und Berufe durchsuchen eigene und Gilden-Chars; ein grüner `*` hinter dem Namen = online (aus dem Gildenroster). Unten im Fenster: Statuszeile, Schalter „Sync aktiv“, Button „Jetzt abgleichen“.
-
-**Befehle:** `/spike sync` (Status), `/spike sync an|aus|jetzt`, `/spike debug` (Prefix, Peers, Queue, Zähler, letzte Störungen).
-
-**Daten:** Eigene Chars bleiben in `db.chars`, fremde liegen getrennt in `db.guild[<Gildenname>][<CharKey>]` (SavedVariables `TheSpikeDB`). Einträge von Spielern, die nicht mehr im Gildenroster stehen, werden nach 30 Tagen ohne Update gelöscht (nur wenn das Roster verlässlich geladen ist).
-
-**Protokoll (Version 1, Prefix `TheSpike`):**
-| Typ | Kanal | Inhalt |
-|---|---|---|
-| `H:<proto>:<addonversion>` | GUILD (Antwort `:r` per WHISPER) | Hello beim Login, 2–10 s zufällig verzögert |
-| `S:<besitzer>:<stamp>:<summe>,…` | GUILD / WHISPER | Fingerabdrücke der Sets (nur Änderungen, entprellt) |
-| `G:<besitzer>` | WHISPER | Nachfrage nach einem fehlenden/älteren Set |
-| `D:<besitzer>:<stamp>:<summe>:<i>/<n>:<daten>` | WHISPER | Antwort in Stücken, Reihenfolge egal |
-
-Daten sind reiner Text (Rezept-IDs als Delta-Liste in Basis 36), werden nie ausgeführt und feldweise geprüft. Prüfsumme, Größen- und Mengenlimits, Rate-Limit je Absender, Selbst-Echo und geheime Werte (`issecretvalue`) werden abgefangen. Versand über ChatThrottleLib, sonst eigene Queue (Burst 10, dann 1 Nachricht/s). Neuere/ältere Protokollversionen ignorieren, was sie nicht verstehen.
-
-**Nur mit echten Spielern prüfbar:** Zustellung GUILD/WHISPER in Forever, tatsächliches Throttling, Roster-Funktionen (`GetGuildRosterInfo`, `C_GuildInfo.GuildRoster`), Verhalten bei leerem `GetRealmName`.
+Technische Hinweise für Entwickler stehen in [DEVELOPMENT.md](DEVELOPMENT.md).
