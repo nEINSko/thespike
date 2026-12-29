@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.8.4", date = "29.12.2026", items = {
+    "Behoben: Berufe wurden nicht erkannt, wenn ein Berufsplatz leer war.",
+  } },
   { version = "0.8.3", date = "29.12.2026", items = {
     "Neues Logo in der Addon-Liste.",
     "Eintrag im Minimap-Menü (falls das Spiel ihn anzeigt).",

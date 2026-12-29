@@ -19,7 +19,9 @@ local function ScanProfessionsA()
   local ok, a, b, c, d, e, f = pcall(GetProfessions)
   if not ok then return nil, tostring(a) end
   local out = {}
-  for _, idx in ipairs({ a, b, c, d, e, f }) do
+  local list = { a, b, c, d, e, f }
+  for i = 1, 6 do
+    local idx = list[i]
     if idx then
       local ok2, name, icon, skill, max, _, _, skillLine = pcall(GetProfessionInfo, idx)
       if ok2 and name then

@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.8.4 (29.12.2026)
+- Behoben: Berufe wurden nicht erkannt, wenn ein Berufsplatz leer war.
+
 ## 0.8.3 (29.12.2026)
 - Neues Logo in der Addon-Liste.
 - Eintrag im Minimap-Menü (falls das Spiel ihn anzeigt).

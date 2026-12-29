@@ -702,6 +702,22 @@ do
   local still for _, p in ipairs(np.GetChar(false).professions) do if p.name == "Erste Hilfe" then still = true end end
   check(still and np.CountRecipes(np.GetChar(false), "Erste Hilfe") == 3, "ergänzter Beruf bleibt nach erneutem Berufe-Scan")
 end
+-- v0.8.4: leere Berufsplätze (nil mitten in den Rückgabewerten von GetProfessions) -> alle vorhandenen Berufe gelesen
+do
+  local gp = fresh()
+  local PN = { [5] = "Schneiderei", [7] = "Angeln", [8] = "Kochen" }
+  local asked = {}
+  GetProfessions = function() return nil, 5, nil, 7, 8, nil end
+  GetProfessionInfo = function(i) asked[#asked + 1] = i return PN[i], 100 + i, 10 * i, 300 end
+  gp.frame._scripts.OnEvent(gp.frame, "PLAYER_ENTERING_WORLD")
+  local names = {}
+  for _, p in ipairs(gp.GetChar(false).professions) do names[p.name] = p end
+  check(#gp.GetChar(false).professions == 3, "nil-Lücke: alle 3 vorhandenen Berufe gelesen, waren " .. #gp.GetChar(false).professions)
+  check(names["Schneiderei"] and names["Angeln"] and names["Kochen"], "nil-Lücke: Schneiderei, Angeln und Kochen vorhanden")
+  check(names["Kochen"] and names["Kochen"].skill == 80 and names["Kochen"].max == 300, "nil-Lücke: Kochen mit Skill 80/300")
+  check(#asked == 3, "nil-Lücke: GetProfessionInfo nur für vorhandene Plätze, waren " .. #asked)
+  GetProfessions, GetProfessionInfo = nil, nil
+end
 -- Fehler: genau eine Zeile pro Sitzung
 CHAT = {}
 nq.frame._scripts.OnEvent(nq.frame, "PLAYER_LEVEL_UP")
