@@ -480,14 +480,15 @@ function UI.BuildSettings(parent)
   local y = c2.Row(L.SET_STYLE, L.SET_STYLE_HINT)
   v.styleButtons = {}
   local function StyleButton(key, label, xoff)
-    local b = UI.MakeButton(c2, label, 90, 22, function()
+    local b = UI.MakeButton(c2, label, 76, 22, function()
       if not loading and ns.GetStyle() ~= key then ns.SetStyle(key) end
     end)
     b:SetPoint("TOPRIGHT", c2, "TOPRIGHT", -PAD - xoff, -(y + 3))
     v.styleButtons[key] = b
   end
   StyleButton("flat", L.STYLE_NAME_FLAT, 0)
-  StyleButton("blizzard", L.STYLE_NAME_BLIZZ, 96)
+  StyleButton("modern", L.STYLE_NAME_MODERN, 82)
+  StyleButton("blizzard", L.STYLE_NAME_BLIZZ, 164)
 
   local ys = c2.Row(L.SET_SCALE, L.SET_SCALE_HINT)
   local sl, tpl = UI.SafeFrame("Slider", c2, "OptionsSliderTemplate")

@@ -6,7 +6,7 @@ local _, ns = ...
 ns = ns or {}
 local L = ns.L or setmetatable({}, { __index = function(_, k) return tostring(k) end })
 
-local STYLES = { blizzard = true, flat = true }
+local STYLES = { blizzard = true, modern = true, flat = true }
 local warned = {}
 local function WarnOnce(key, msg)
   if warned[key] then return end
@@ -27,13 +27,19 @@ end
 
 -- Tatsächlich genutzter Stil.
 function ns.ActiveStyle()
-  if ns.GetStyle() == "blizzard" and not ns.blizzFailed and ns.BlizzAvailable and ns.BlizzAvailable() then
+  local st = ns.GetStyle()
+  if st == "modern" and not ns.modernFailed and ns.Modern then return "modern" end
+  if st == "blizzard" and not ns.blizzFailed and ns.BlizzAvailable and ns.BlizzAvailable() then
     return "blizzard"
   end
   return "flat"
 end
 
-local function Backend(style) return style == "blizzard" and ns.Blizz or ns.Flat end
+local function Backend(style)
+  if style == "blizzard" then return ns.Blizz end
+  if style == "modern" then return ns.Modern end
+  return ns.Flat
+end
 
 local function Active()
   local style = ns.ActiveStyle()
@@ -54,6 +60,11 @@ function ns.GetWindow()
     ns.blizzError = tostring(err)
     ns.lastError = tostring(err)
     FailOnce("fail", string.format(L.STYLE_FALLBACK, tostring(err)))
+  end
+  if style == "modern" then
+    local f = ns.Modern.Get()
+    if f then return f end
+    ns.modernFailed = true
   end
   return ns.Flat.Get()
 end
@@ -76,6 +87,18 @@ function ns.ShowWindow(tabKey, search)
     local bw = ns.Blizz.Peek()
     if bw and bw:IsShown() then bw:Hide() end
   end
+  if style == "modern" then
+    local ok, res = pcall(ns.Modern.Show, tabKey, search)
+    if ok and res then
+      if ns.Flat.Peek() and ns.Flat.Peek():IsShown() then ns.Flat.Peek():Hide() end
+      return true
+    end
+    ns.modernFailed = true
+    ns.lastError = tostring(res)
+    FailOnce("failm", string.format(L.STYLE_FALLBACK, tostring(res)))
+    local mw = ns.Modern.Peek()
+    if mw and mw:IsShown() then mw:Hide() end
+  end
   return ns.Flat.Show(tabKey, search)
 end
 
@@ -88,6 +111,7 @@ end
 
 function ns.RefreshWindow()
   if ns.Blizz and ns.Blizz.Refresh then ns.Blizz.Refresh() end
+  if ns.Modern and ns.Modern.Refresh then ns.Modern.Refresh() end
   ns.Flat.Refresh()
 end
 
@@ -95,14 +119,15 @@ end
 function ns.SetStyle(style)
   if not STYLES[style] then return false end
   local tab
-  for _, w in ipairs({ ns.Blizz.Peek() or false, ns.Flat.Peek() or false }) do
+  for _, w in ipairs({ ns.Blizz.Peek() or false, ns.Modern.Peek() or false, ns.Flat.Peek() or false }) do
     if w and w:IsShown() then tab = w.activeKey end
   end
   ns.Settings().style = style
   if style == "blizzard" then ns.blizzFailed = nil end
-  ns.Print(string.format(L.STYLE_SET, style == "blizzard" and L.STYLE_NAME_BLIZZ or L.STYLE_NAME_FLAT))
+  if style == "modern" then ns.modernFailed = nil end
+  ns.Print(string.format(L.STYLE_SET, style == "blizzard" and L.STYLE_NAME_BLIZZ or (style == "modern" and L.STYLE_NAME_MODERN or L.STYLE_NAME_FLAT)))
   local wasOpen = false
-  for _, w in ipairs({ ns.Blizz.Peek() or false, ns.Flat.Peek() or false }) do
+  for _, w in ipairs({ ns.Blizz.Peek() or false, ns.Modern.Peek() or false, ns.Flat.Peek() or false }) do
     if w and w:IsShown() then wasOpen = true w:Hide() end
   end
   if wasOpen then ns.ShowWindow(tab) end
@@ -112,7 +137,7 @@ end
 -- Fenster-Skalierung (80-130 %) auf offene und künftige Fenster anwenden.
 function ns.ApplyScale()
   local sc = ns.GetScale()
-  for _, w in ipairs({ ns.Blizz and ns.Blizz.Peek() or false, ns.Flat and ns.Flat.Peek() or false }) do
+  for _, w in ipairs({ ns.Blizz and ns.Blizz.Peek() or false, ns.Modern and ns.Modern.Peek() or false, ns.Flat and ns.Flat.Peek() or false }) do
     if w and w.SetScale then pcall(w.SetScale, w, sc) end
   end
 end
@@ -121,6 +146,7 @@ function ns.ResetWindowPlace()
   local s = ns.Settings()
   s.window = nil
   if ns.Blizz and ns.Blizz.ResetPlace then ns.Blizz.ResetPlace() end
+  if ns.Modern then ns.Modern.ResetPlace() end
   local fw = ns.Flat.Peek()
   if fw then fw:ClearAllPoints() fw:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end
   ns.Print(L.RESET_WIN)

@@ -65,6 +65,7 @@ end
 ns.Commands.stil = function(arg)
   arg = (arg or ""):lower()
   if arg == "blizzard" then ns.SetStyle("blizzard")
+  elseif arg == "modern" then ns.SetStyle("modern")
   elseif arg == "einfach" or arg == "flat" then ns.SetStyle("flat")
   else
     P(ns.L.STYLE_USAGE .. " (aktiv: " .. tostring(ns.ActiveStyle()) .. ", gewählt: " .. tostring(ns.GetStyle()) .. ")")

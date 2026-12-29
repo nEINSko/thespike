@@ -166,7 +166,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 25, "TOC hat 25 Lua-Dateien, hat " .. #toc)
+check(#toc == 29, "TOC hat 29 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -346,7 +346,7 @@ check(ns2.ShowWindow("recipes", "x"), "Fenster ohne Templates")
 
 -- ================= v0.3: Blizzard-Stil =================
 local function fresh()
-  _G.TheSpikeMainFrame, _G.TheSpikeBlizzFrame = nil, nil
+  _G.TheSpikeMainFrame, _G.TheSpikeBlizzFrame, _G.TheSpikeModernFrame = nil, nil, nil
   UISpecialFrames = {}
   CHAT = {}
   TheSpikeDB = nil
@@ -750,7 +750,7 @@ check(type(np.Changelog) == "table" and #np.Changelog >= 8, "Changelog-Daten gel
 check(np.DB().seenVersion == "0.4.2", "frische Installation: Version still gemerkt")
 for _, style in ipairs({ "blizzard", "flat" }) do
   np.Settings().style = style
-  _G.TheSpikeMainFrame, _G.TheSpikeBlizzFrame = nil, nil np.Blizz.Get() -- Fenster neu
+  _G.TheSpikeMainFrame, _G.TheSpikeBlizzFrame, _G.TheSpikeModernFrame = nil, nil, nil np.Blizz.Get() -- Fenster neu
   CHAT = {}
   check(np.ShowWindow("patchnotes"), style .. ": ShowWindow(patchnotes)")
   local win = np.GetWindow()
@@ -1750,6 +1750,19 @@ do
     local ok, perr = pcall(chunk, { check = check, fresh = fresh, installBlizzFuncs = installBlizzFuncs,
       removeBlizzFuncs = removeBlizzFuncs, installXML = installXML })
     check(ok, "mock_guild Lauf: " .. tostring(perr))
+  end
+end
+
+-- ================= v0.11.0: Stil Modern (eigene Datei) =================
+do
+  local fh = assert(io.open(ROOT .. "/tests/mock_modern.lua", "rb"))
+  local src = fh:read("a") fh:close()
+  local chunk, err = _G.load(src, "@tests/mock_modern.lua")
+  check(chunk ~= nil, "mock_modern laden: " .. tostring(err))
+  if chunk then
+    local ok, perr = pcall(chunk, { check = check, fresh = fresh, installBlizzFuncs = installBlizzFuncs,
+      removeBlizzFuncs = removeBlizzFuncs, installXML = installXML, frameCount = function() return #allFrames end })
+    check(ok, "mock_modern Lauf: " .. tostring(perr))
   end
 end
 

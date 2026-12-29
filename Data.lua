@@ -7,11 +7,14 @@ ns = ns or {}
 -- Einstellungen (additiv zur DB, DB_VERSION bleibt 1): Fensterposition, Minimap-Button.
 function ns.Settings()
   local db = ns.DB()
-  if not db then return { minimap = { angle = 215 } } end -- noch nicht geladen: Wegwerf-Tabelle
+  if not db then return { minimap = { angle = 215 }, scheme = "night", accent = "gold" } end -- noch nicht geladen: Wegwerf-Tabelle
   db.settings = db.settings or {}
   local s = db.settings
   s.minimap = s.minimap or {}
   if s.minimap.angle == nil then s.minimap.angle = 215 end
+  -- Stil "Modern": Standard Nacht + Gold (nur dieser Stil; der Fensterstil selbst bleibt wie gewählt)
+  if s.scheme ~= "dusk" and s.scheme ~= "night" then s.scheme = "night" end
+  if s.accent ~= "blue" and s.accent ~= "gold" then s.accent = "gold" end
   return s
 end
 
@@ -436,6 +439,7 @@ function ns.ResetSettings()
   if syncWasOff and ns.Sync then pcall(ns.Sync.SetEnabled, true) end
   if ns.ResetWindowPlace then ns.ResetWindowPlace() end
   if ns.ApplyScale then ns.ApplyScale() end
+  if ns.Theme then pcall(ns.Theme.Apply) end
   if oldStyle and oldStyle ~= "blizzard" and ns.SetStyle then ns.SetStyle("blizzard") end
   return true
 end

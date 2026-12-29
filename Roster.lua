@@ -133,7 +133,7 @@ local function RefreshOpen()
   pending = false
   local ok = pcall(function()
     local w = ns.GetWindow and (ns.Blizz and ns.Blizz.Peek() or false) or false
-    local win = w or (ns.Flat and ns.Flat.Peek())
+    local win = w or (ns.Modern and ns.Modern.Peek()) or (ns.Flat and ns.Flat.Peek())
     if win and win:IsShown() and win.activeKey == "chars" and not win.settingsOn then
       R.fromEvent = true
       ns.RefreshWindow()

@@ -1,5 +1,10 @@
 # Patchnotes
 
+## 0.11.0 (29.12.2026)
+- Neuer Stil 'Modern' (unter Einstellungen wählbar).
+- Dunkles Design mit Gold-Akzent; Farbschema und Akzent sind einstellbar.
+- Neue Einstellungen-Seite mit Rückfrage beim Zurücksetzen.
+
 ## 0.10.1 (29.12.2026)
 - Debug-Log zeigt weitere Messwerte für kommende Funktionen.
 
