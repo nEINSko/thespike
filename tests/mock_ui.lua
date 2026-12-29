@@ -1062,11 +1062,108 @@ do
   OPENED = {}
   n.RequestCrafter(cr[2], g13)
   check(OPENED[1] and OPENED[1]:find("kannst du mir R13 herstellen", 1, true), "ohne Link: Rezeptname")
-  check(n.RequestCrafter(cr[3], g13) == "offline" and #OPENED == 1, "offline: nichts vorbefüllt")
+  check(n.RequestCrafter(cr[3], g13) == "post" and #OPENED == 1, "offline: nichts vorbefüllt, Brief statt Flüstern")
   local cb = n.PeekCopyBox()
-  check(cb and cb:IsShown() and cb.edit:GetText() == "Berta", "offline: Name im Kopierfeld")
-  check(chatHas("offline"), "offline: Hinweis")
+  check(cb and cb:IsShown() and cb.edit:GetText():find("^Hallo Berta, kannst du mir R13 herstellen%?") and cb.hint:GetText():find("Briefkasten"), "offline, Briefkasten zu: Brieftext + Hinweis im Kopierfeld")
+  check(n.pendingMail and n.pendingMail.to == "Berta" and n.pendingMail.subject == "Anfrage: R13" and n.pendingMail.t, "pendingMail gemerkt")
+  check(cb.hint:GetText() == "Geh zu einem Briefkasten und öffne ihn. The Spike füllt den Brief dann aus.", "Hinweistext Briefkasten")
   cb:Hide()
+
+  -- v0.5.4: Post
+  local MS = { n = 0 }
+  local function mkEdit() local e = { txt = "" } function e.SetText(self, t) self.txt = t end return e end
+  local function installMail(withFrames)
+    MS.n = 0 MS.tab = nil
+    SendMail = function() MS.n = MS.n + 1 end
+    ClickSendMailButton = function() MS.n = MS.n + 1 end
+    if withFrames then
+      SendMailFrame = {} SendMailNameEditBox = mkEdit() SendMailSubjectEditBox = mkEdit() SendMailBodyEditBox = mkEdit()
+      MailFrameTab_OnClick = function(_, id) MS.tab = id end
+    else
+      SendMailFrame, SendMailNameEditBox, SendMailSubjectEditBox, SendMailBodyEditBox, MailFrameTab_OnClick = nil, nil, nil, nil, nil
+    end
+  end
+  local function setOpen(v) MailFrame = { IsShown = function() return v end } end
+  -- Knopf-Beschriftung (Blizzard-Stil)
+  n.ShowWindow("recipes")
+  local rt0 = n.Blizz.Peek().tabs[3].ui
+  rt0.edit:SetText("R13")
+  rt0.ShowDetail(rt0.list.data[1].recipe)
+  check(rt0.askButtons[3]._text == "Per Post anfragen" and rt0.copyButtons[3]:IsShown() and rt0.copyButtons[3]._text == "Text kopieren", "Offline-Könner: Knopf 'Per Post anfragen' + 'Text kopieren'")
+  check(rt0.askButtons[1]._text == "Anfragen: Carl" and not rt0.copyButtons[1]:IsShown(), "Online bleibt 'Anfragen: Name', kein Kopierknopf")
+  -- Briefkasten offen: befüllt
+  installMail(true) setOpen(true) n.pendingMail = nil
+  check(n.RequestCrafter(cr[3], g13) == "post", "Post-Anfrage")
+  check(SendMailNameEditBox.txt == "Berta" and SendMailSubjectEditBox.txt == "Anfrage: R13" and SendMailBodyEditBox.txt:find("Hallo Berta") and SendMailBodyEditBox.txt:find("Danke und viele Grüße, ") , "Briefkasten offen: Felder befüllt")
+  check(MS.tab == 2, "Tab auf Senden (2)")
+  check(MS.n == 0, "SendMail/ClickSendMailButton nie aufgerufen")
+  check(n.pendingMail == nil, "nach Befüllen keine pendingMail")
+  -- Empfänger mit Leerzeichen
+  local crDingo = { name = "Dingo Tx", online = false, key = "Realm-Dingo Tx" }
+  local m = n.BuildMail(crDingo, g13)
+  check(m and m.to == "Dingo Tx" and m.body:find("Hallo Dingo Tx,", 1, true), "Empfänger 'Dingo Tx' mit Leerzeichen")
+  check(n.BuildMail({ name = "Dingo Tx-Realm" }, g13).to == "Dingo Tx", "Realm wird entfernt")
+  -- Sicherheit
+  local bad = n.BuildMail({ name = "Ab|cffff0000c" }, { name = "Re|Hitem:1|hz\nept" })
+  check(bad and not bad.to:find("|", 1, true) and not bad.subject:find("|", 1, true) and not bad.body:find("|", 1, true) and not bad.body:find("\n"), "| und Steuerzeichen entfernt")
+  local long = n.BuildMail({ name = "X" }, { name = string.rep("ä", 200) })
+  check(utf8.len(long.subject) == 64 and utf8.len(long.body) <= 500 and long.subject:find("^Anfrage: "), "Betreff genau 64 Zeichen, UTF-8 heil")
+  issecretvalue = function(v) return v == "GEHEIM" end
+  check(n.BuildMail({ name = "GEHEIM" }, g13) == nil, "Secret-Empfänger abgelehnt")
+  check(n.BuildMail({ name = "Anna" }, { name = "GEHEIM" }).subject == "Anfrage: ?", "Secret-Rezeptname abgefangen")
+  issecretvalue = nil
+  -- Briefkasten zu: Kopierfeld + pendingMail; MAIL_SHOW: Hinweis; Klick füllt
+  installMail(true) setOpen(false) CHAT = {} n.pendingMail = nil
+  n.RequestCrafter(cr[3], g13)
+  check(SendMailNameEditBox.txt == "" and n.pendingMail and n.pendingMail.to == "Berta", "zu: nichts befüllt, pendingMail da")
+  check(n.PeekCopyBox():IsShown(), "zu: Kopierfeld offen")
+  n.PeekCopyBox():Hide()
+  local before = SendMailNameEditBox.txt
+  n.frame._scripts.OnEvent(n.frame, "MAIL_SHOW")
+  check(SendMailNameEditBox.txt == before and MS.n == 0, "MAIL_SHOW füllt NICHT automatisch")
+  check(not chatHas("Brief an Berta vorbereitet"), "Ruhiger Modus: kein Chat")
+  local logged = false
+  for _, l in ipairs(n.LogLines(200)) do if tostring(l):find("Brief an Berta vorbereitet: Knopf 'Brief ausfüllen' im The-Spike-Fenster.", 1, true) then logged = true end end
+  check(logged, "MAIL_SHOW: Hinweis im Log")
+  setOpen(true)
+  rt0.ShowDetail(rt0.list.data[1].recipe)
+  check(rt0.mailFill:IsShown(), "Knopf 'Brief ausfüllen' sichtbar bei pendingMail")
+  rt0.mailFill._scripts.OnClick(rt0.mailFill)
+  check(SendMailNameEditBox.txt == "Berta" and SendMailSubjectEditBox.txt == "Anfrage: R13" and MS.tab == 2 and MS.n == 0 and n.pendingMail == nil, "Klick füllt aus, sendet nie")
+  check(not rt0.mailFill:IsShown(), "Knopf danach versteckt")
+  -- Klick bei geschlossenem Briefkasten füllt nicht
+  installMail(true) setOpen(false)
+  n.RequestCrafter(cr[3], g13) n.PeekCopyBox():Hide()
+  check(n.FillPendingMail() == "closed" and SendMailNameEditBox.txt == "", "Klick bei zu: nichts befüllt")
+  -- Abgelaufen (> 10 min)
+  n.pendingMail.t = n.Clock() - 601
+  check(n.FillPendingMail() == "none" and n.pendingMail == nil, "abgelaufene pendingMail verworfen")
+  n.pendingMail = { to = "A", subject = "B", body = "C", t = n.Clock() - 599 }
+  check(n.PendingMail() ~= nil, "599 s noch gültig")
+  n.pendingMail = nil
+  -- Frames fehlen: sauberer Fallback
+  installMail(false) setOpen(true)
+  local okc, res = pcall(n.RequestCrafter, cr[3], g13)
+  check(okc and res == "post" and n.PeekCopyBox():IsShown() and n.PeekCopyBox().edit:GetText():find("^Hallo Berta"), "Frames fehlen: Kopierfeld ohne Fehler")
+  check(MS.n == 0, "Fallback sendet nie")
+  n.PeekCopyBox():Hide()
+  -- Nur Kopierknopf
+  rt0.copyButtons[3]._scripts.OnClick(rt0.copyButtons[3])
+  check(n.PeekCopyBox():IsShown() and n.PeekCopyBox().edit:GetText():find("^Hallo Berta"), "Text kopieren zeigt Brieftext")
+  n.PeekCopyBox():Hide()
+  MailFrame, SendMail, ClickSendMailButton = nil, nil, nil
+  installMail(false)
+  check(n.EventStatus("MAIL_SHOW") ~= nil, "MAIL_SHOW über ns.On registriert")
+  -- Quellcode-Wache: kein SendMail im Addon
+  do
+    local bad2 = false
+    for _, rel in ipairs(toc) do
+      local f = io.open(ROOT .. "/" .. rel, "rb") local src = f:read("a") f:close()
+      if src:find("SendMail%(") or src:find("ClickSendMailButton") or src:find("SendMailMailButton") then bad2 = true end
+    end
+    check(not bad2, "Quelltext ruft nie SendMail/ClickSendMailButton")
+  end
+  n.pendingMail = nil
   ChatFrame_OpenChat = nil
   check(n.RequestCrafter(cr[1], g13) == "copy" and cb:IsShown() and cb.edit:GetText():find("^/w Carl Hallo"), "ohne ChatFrame_OpenChat: Text im Kopierfeld")
   check(SENT.n == 0, "auch im Fallback nichts gesendet")
@@ -1090,7 +1187,7 @@ do
   rt.edit:SetText("R13")
   check(#rt.list.data == 1, "Blizzard: Suche R13 = 1 Treffer")
   rt.ShowDetail(rt.list.data[1].recipe)
-  check(rt.askButtons[1]:IsShown() and rt.askButtons[1]._text:find("Carl") and rt.askButtons[3]._text:find("offline"), "Anfrage-Knöpfe: Carl online, Berta offline")
+  check(rt.askButtons[1]:IsShown() and rt.askButtons[1]._text:find("Carl") and rt.askButtons[3]._text:find("Per Post"), "Anfrage-Knöpfe: Carl online, Berta offline")
   OPENED = {} SENT.n = 0
   rt.askButtons[1]._scripts.OnClick(rt.askButtons[1])
   check(#OPENED == 1 and OPENED[1]:find("^/w Carl") and SENT.n == 0, "Knopfklick öffnet Flüsterfeld, sendet nicht")

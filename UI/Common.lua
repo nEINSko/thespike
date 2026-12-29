@@ -279,15 +279,67 @@ function UI.AttachRecipeExtras(tab, panel, detail, place)
     b:SetScript("OnEnter", function(self)
       if GameTooltip and self.crafter then
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText(self.offlineName and string.format(L.ASK_TIP_OFFLINE, self.offlineName) or L.ASK_TIP, 1, 1, 1, 1, true)
+        GameTooltip:SetText(self.offlineName and string.format(L.ASK_POST_TIP, self.offlineName) or L.ASK_TIP, 1, 1, 1, 1, true)
         GameTooltip:Show()
       end
     end)
     b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     b:Hide()
     tab.askButtons[i] = b
+
+    -- v0.5.4: kleiner Zweitknopf "Text kopieren" (nur bei offline)
+    local cbtn
+    for _, tpl in ipairs({ "UIPanelButtonTemplate", false }) do
+      local ok, x = pcall(CreateFrame, "Button", nil, detail, tpl or nil)
+      if ok and x then cbtn = x break end
+    end
+    cbtn:SetSize(84, 18)
+    cbtn:SetPoint("TOPRIGHT", detail, "TOPRIGHT", -162, -8 - (i - 1) * 21)
+    cbtn:SetText(L.COPY_TEXT_BTN)
+    cbtn:SetScript("OnClick", UI.Guard(function(self)
+      if self.crafter and tab.current then ns.ShowMailText(self.crafter, tab.current) end
+    end))
+    cbtn:SetScript("OnEnter", function(self)
+      if GameTooltip then
+        pcall(function()
+          GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+          GameTooltip:SetText(L.COPY_TEXT_TIP, 1, 1, 1, 1, true)
+          GameTooltip:Show()
+        end)
+      end
+    end)
+    cbtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    cbtn:Hide()
+    tab.copyButtons = tab.copyButtons or {}
+    tab.copyButtons[i] = cbtn
   end
 
+  -- v0.5.4: "Brief ausfüllen" (nur sichtbar, wenn ein Brief vorgemerkt ist; klickbar nur bei offenem Briefkasten)
+  local fb
+  for _, tpl in ipairs({ "UIPanelButtonTemplate", false }) do
+    local ok, x = pcall(CreateFrame, "Button", nil, detail, tpl or nil)
+    if ok and x then fb = x break end
+  end
+  fb:SetSize(120, 20)
+  fb:SetPoint("BOTTOMRIGHT", detail, "BOTTOMRIGHT", -8, 6)
+  fb:SetText(L.MAIL_FILL_BTN)
+  fb:SetScript("OnClick", UI.Guard(function() ns.FillPendingMail() end))
+  fb:SetScript("OnEnter", function(self)
+    local p = ns.PendingMail and ns.PendingMail()
+    if GameTooltip and p then
+      pcall(function()
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(string.format(L.MAIL_FILL_TIP, p.to), 1, 1, 1, 1, true)
+        GameTooltip:Show()
+      end)
+    end
+  end)
+  fb:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  fb:Hide()
+  tab.mailFill = fb
+  UI.mailTabs = UI.mailTabs or {}
+  UI.mailTabs[#UI.mailTabs + 1] = tab
+  UI.RefreshMailButtons()
   tab.note = UI.NewFont(panel, "GameFontDisableSmall")
   tab.note:SetText(L.GAPS_NOTE)
   tab.note:Hide()
@@ -320,24 +372,40 @@ function UI.AttachRecipeExtras(tab, panel, detail, place)
 end
 
 -- Knöpfe für den aktuellen Treffer belegen
+function UI.RefreshMailButtons()
+  for _, t in ipairs(UI.mailTabs or {}) do
+    if t.mailFill then
+      local p = ns.PendingMail and ns.PendingMail()
+      t.mailFill:SetShown(p ~= nil)
+      if t.mailFill.SetEnabled then t.mailFill:SetEnabled(p ~= nil and ns.MailIsOpen()) end
+    end
+  end
+end
+
 function UI.SetAskButtons(tab, g, crafters)
   tab.current = g
   for i, b in ipairs(tab.askButtons or {}) do
     local c = crafters and crafters[i]
     b.crafter = c
+    local cbtn = tab.copyButtons and tab.copyButtons[i]
+    if cbtn then cbtn.crafter = c end
     if c then
       local label
+      local post = c.online == false and not c.isSelf
       if c.isSelf then label = L.ASK_SELF .. ": " .. c.name
-      elseif c.online == false then label = L.ASK_OFFLINE_BTN
+      elseif post then label = L.ASK_POST
       else label = L.ASK .. ": " .. c.name end
       b:SetText(label)
-      b.offlineName = c.online == false and not c.isSelf and c.name or nil
-      if b.SetEnabled then b:SetEnabled(not c.isSelf and c.online ~= false) end
+      b.offlineName = post and c.name or nil
+      if b.SetEnabled then b:SetEnabled(not c.isSelf) end
       b:Show()
+      if cbtn then if post then cbtn:Show() else cbtn:Hide() end end
     else
       b:Hide()
+      if cbtn then cbtn:Hide() end
     end
   end
+  UI.RefreshMailButtons()
 end
 
 -- Zeilen + Zähler + Leertext des Rezepte-Tabs je nach Modus (normal / nur Lücken)

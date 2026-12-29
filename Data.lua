@@ -179,9 +179,8 @@ function ns.RequestCrafter(c, g)
   local L = ns.L
   if c.isSelf then return "self" end
   if c.online == false then
-    ns.Print(string.format(L.WHISPER_OFFLINE, c.name))
-    if ns.ShowCopyBox then ns.ShowCopyBox(c.name, L.COPY_NAME_HINT) end
-    return "offline"
+    -- v0.5.4: offline -> Brief statt Flüstern. Rückgabe: "post", Status (filled/copy/pending/error)
+    return "post", ns.RequestMail(c, g)
   end
   local text = ns.WhisperText(c.name, g)
   local open = ns.Resolve("ChatFrame_OpenChat")
@@ -192,6 +191,155 @@ function ns.RequestCrafter(c, g)
   if ns.ShowCopyBox then ns.ShowCopyBox("/w " .. c.name .. " " .. text, L.COPY_TEXT_HINT) end
   return "copy"
 end
+
+-- ---------------------------------------------------------------- Post (v0.5.4)
+-- Bestätigt im Blizzard-UI-Code (Zweig "forever", Blizzard_MailFrame): SendMailFrame, SendMailNameEditBox,
+-- SendMailSubjectEditBox (64 Zeichen), SendMailBodyEditBox (500), MailFrame, MailFrameTab_OnClick(self, tabID) (2 = Senden).
+-- Es wird NIE gesendet: kein SendMail, kein Klick auf den Senden-Knopf, keine Anhänge/Gold.
+ns.MAIL_TTL = 600
+ns.MAIL_SUBJECT_MAX, ns.MAIL_BODY_MAX, ns.MAIL_NAME_MAX = 64, 500, 60
+
+local function IsSecretV(v) return issecretvalue ~= nil and issecretvalue(v) and true or false end
+
+-- Text säubern: nur Strings, keine Secrets, keine | (Farb-/Linkcodes), keine Steuerzeichen, gekürzt (UTF-8-sicher).
+function ns.MailClean(s, max)
+  if type(s) ~= "string" or IsSecretV(s) then return nil end
+  s = s:gsub("|", ""):gsub("%c", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+  if max then
+    local out, n = {}, 0
+    for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+      n = n + 1
+      if n > max then break end
+      out[n] = ch
+    end
+    s = table.concat(out):gsub(" $", "")
+  end
+  if s == "" then return nil end
+  return s
+end
+
+-- Brief für einen Könner: { to, subject, body } oder nil (kein gültiger Empfänger). Empfänger = Name ohne Realm.
+function ns.BuildMail(c, g)
+  local L = ns.L
+  if type(c) ~= "table" or type(g) ~= "table" then return nil end
+  local to = ns.MailClean(type(c.name) == "string" and not IsSecretV(c.name) and (c.name:gsub("%-.*$", "")) or nil, ns.MAIL_NAME_MAX)
+  if not to then return nil end
+  local recipe = ns.MailClean(g.name, 100) or "?"
+  local me = ns.MailClean(ns.OwnName and (ns.OwnName()) or nil, ns.MAIL_NAME_MAX) or ""
+  local subject = ns.MailClean(string.format(L.MAIL_SUBJECT, recipe), ns.MAIL_SUBJECT_MAX)
+  local body = ns.MailClean(string.format(L.MAIL_BODY, to, recipe, me), ns.MAIL_BODY_MAX)
+  if not subject or not body then return nil end
+  return { to = to, subject = subject, body = body }
+end
+
+-- Briefkasten offen? MailFrame sichtbar, sonst Merker aus MAIL_SHOW/MAIL_CLOSED.
+function ns.MailIsOpen()
+  local mf = rawget(_G, "MailFrame")
+  if type(mf) == "table" and type(mf.IsShown) == "function" then
+    local ok, v = pcall(mf.IsShown, mf)
+    if ok then return v and true or false end
+  end
+  return ns.mailOpen == true
+end
+
+local function FieldOk(name)
+  local f = rawget(_G, name)
+  return type(f) == "table" and type(f.SetText) == "function" and f or nil
+end
+
+-- true, wenn das Senden-Fenster samt Feldern existiert.
+function ns.MailFramesReady()
+  local sf = rawget(_G, "SendMailFrame")
+  return type(sf) == "table" and FieldOk("SendMailNameEditBox") and FieldOk("SendMailSubjectEditBox")
+    and FieldOk("SendMailBodyEditBox") and true or false
+end
+
+-- Brief nur BEFÜLLEN (Tab "Senden", dann Felder). Rückgabe true/false. Sendet nie.
+function ns.FillMail(m)
+  if type(m) ~= "table" or not ns.MailFramesReady() then return false end
+  local tab = rawget(_G, "MailFrameTab_OnClick")
+  if type(tab) == "function" then
+    if not pcall(tab, nil, 2) and ns.Log then ns.Log("WARN", "Tabwechsel auf Senden fehlgeschlagen") end
+  elseif ns.Log then ns.Log("WARN", "MailFrameTab_OnClick fehlt: Tab nicht umgeschaltet") end
+  local ok1 = pcall(SendMailNameEditBox.SetText, SendMailNameEditBox, m.to)
+  local ok2 = pcall(SendMailSubjectEditBox.SetText, SendMailSubjectEditBox, m.subject)
+  local ok3 = pcall(SendMailBodyEditBox.SetText, SendMailBodyEditBox, m.body)
+  return ok1 and ok2 and ok3
+end
+
+function ns.PendingMail()
+  local p = ns.pendingMail
+  if type(p) ~= "table" then return nil end
+  local age = type(p.t) == "number" and ns.Clock() - p.t or nil
+  if not age or age < 0 or age > ns.MAIL_TTL then
+    ns.pendingMail = nil
+    if ns.Log then ns.Log("INFO", "Vorbereiteter Brief verworfen (abgelaufen)") end
+    return nil
+  end
+  return p
+end
+
+function ns.NotifyMailUI() if ns.UI and ns.UI.RefreshMailButtons then pcall(ns.UI.RefreshMailButtons) end end
+
+-- Brief anfragen. Rückgabe: "filled" | "copy" (Fenster fehlt, Kopierfeld) | "pending" (Briefkasten zu) | "error".
+function ns.RequestMail(c, g)
+  local L = ns.L
+  local m = ns.BuildMail(c, g)
+  if not m then
+    if ns.Log then ns.Log("WARN", "Brief: kein gültiger Empfänger") end
+    return "error"
+  end
+  if ns.MailIsOpen() then
+    if ns.FillMail(m) then
+      ns.pendingMail = nil
+      ns.Notice(string.format(L.MAIL_FILLED, m.to))
+      ns.NotifyMailUI()
+      return "filled"
+    end
+    ns.Notice(L.MAIL_NOFRAMES, "WARN")
+    if ns.ShowCopyBox then ns.ShowCopyBox(m.body, string.format(L.MAIL_COPY_HINT, m.to, m.subject)) end
+    return "copy"
+  end
+  ns.pendingMail = { to = m.to, subject = m.subject, body = m.body, t = ns.Clock() }
+  if ns.Log then ns.Log("INFO", "Brief an " .. m.to .. " vorgemerkt (Briefkasten zu)") end
+  if ns.ShowCopyBox then ns.ShowCopyBox(m.body, L.MAIL_CLOSED_HINT) end
+  ns.NotifyMailUI()
+  return "pending"
+end
+
+-- Nur Text zeigen (Knopf "Text kopieren").
+function ns.ShowMailText(c, g)
+  local m = ns.BuildMail(c, g)
+  if not m then return false end
+  if ns.ShowCopyBox then ns.ShowCopyBox(m.body, string.format(ns.L.MAIL_COPY_HINT, m.to, m.subject)) end
+  return true
+end
+
+-- Klick auf "Brief ausfüllen": nur mit gültigem pendingMail und offenem Briefkasten.
+function ns.FillPendingMail()
+  local L = ns.L
+  local p = ns.PendingMail()
+  if not p then ns.NotifyMailUI() return "none" end
+  if not ns.MailIsOpen() then return "closed" end
+  if ns.FillMail(p) then
+    ns.pendingMail = nil
+    ns.Notice(string.format(L.MAIL_FILLED, p.to))
+    ns.NotifyMailUI()
+    return "filled"
+  end
+  ns.Notice(L.MAIL_NOFRAMES, "WARN")
+  if ns.ShowCopyBox then ns.ShowCopyBox(p.body, string.format(L.MAIL_COPY_HINT, p.to, p.subject)) end
+  return "copy"
+end
+
+-- Briefkasten geöffnet: nur Hinweis, KEIN automatisches Befüllen.
+ns.On("MAIL_SHOW", function()
+  ns.mailOpen = true
+  local p = ns.PendingMail()
+  if p then ns.Notice(string.format(ns.L.MAIL_READY, p.to)) end
+  ns.NotifyMailUI()
+end)
+ns.On("MAIL_CLOSED", function() ns.mailOpen = false ns.NotifyMailUI() end)
 
 -- Lücken: Rezepte (Katalog + Gildenwissen), die von höchstens maxCrafters Chars gekonnt werden. 0 zuerst.
 -- Rückgabe: Liste wie BuildRecipeIndex (g.gap = true). Katalog-Rezepte ohne Könner haben chars = {}.

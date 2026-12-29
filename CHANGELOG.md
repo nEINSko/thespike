@@ -1,5 +1,9 @@
 # Patchnotes
 
+## 0.5.4 (29.12.2026)
+- Neu: Ist ein Handwerker offline, bereitet The Spike einen Brief an ihn vor.
+- Am Briefkasten füllst du ihn per Knopf aus; abschicken musst du selbst.
+
 ## 0.5.3 (29.12.2026)
 - Behoben: Chars mit gleichem Vornamen werden nicht mehr vermischt.
 - Behoben: Mitglieder wurden fälschlich als offline angezeigt.
