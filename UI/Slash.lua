@@ -168,6 +168,31 @@ ns.Commands.debug = function()
   P("Gespeichert: " .. #chars .. " Chars, " .. nRecipes .. " Rezepte | CharKey: " .. tostring(ns.CharKey())
     .. " | GetRealmName=" .. rawRealm .. (realmKnown and "" or " |cffffaa00(leer: Fallback-Realm '" .. ns.REALM_FALLBACK .. "' im Einsatz)|r"))
 
+  -- Rezepte je Beruf, Berufsliste, letztes Löschen
+  do
+    local me = ns.GetChar(false)
+    local parts = {}
+    for prof, r in pairs(me and me.recipes or {}) do
+      local n = 0
+      if type(r) == "table" then for _ in pairs(r) do n = n + 1 end end
+      parts[#parts + 1] = tostring(prof) .. "=" .. n
+    end
+    table.sort(parts)
+    P("Rezepte je Beruf: " .. (#parts > 0 and table.concat(parts, ", ") or "-"))
+    local names = ns.lastProfList
+    if not names then
+      names = {}
+      for _, p in ipairs(me and me.professions or {}) do names[#names + 1] = p.name end
+    end
+    P("Berufsliste: " .. (#names > 0 and table.concat(names, ", ") or "-"))
+    local ld = ns.lastDelete
+    if ld then
+      P("Letztes Löschen: " .. ld.prof .. " (" .. ld.count .. ", " .. ld.reason .. ", vor " .. math.floor(ns.Clock() - ld.t) .. " s)")
+    else
+      P("Letztes Löschen: keines")
+    end
+  end
+
   -- Fensterstil
   P("Fensterstil: aktiv " .. tostring(ns.ActiveStyle()) .. ", gewählt " .. tostring(ns.GetStyle())
     .. " | Blizzard-Bau: " .. (ns.blizzFailed and ("|cffff4444gescheitert:|r " .. tostring(ns.blizzError)) or "ok/nicht versucht"))

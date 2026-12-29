@@ -213,6 +213,15 @@ end)
 -- ---------------------------------------------------------------- Char-Basisdaten + Berufe
 local function Trim(v) if v == "" then return nil end return v end
 
+-- Laufzeit-Uhr (Sekunden), Fallback auf Systemzeit
+function ns.Clock()
+  if type(GetTime) == "function" then
+    local ok, t = pcall(GetTime)
+    if ok and type(t) == "number" then return t end
+  end
+  return time and time() or 0
+end
+
 function ns.RefreshChar()
   local c = ns.GetChar(true)
   if not c then return end
@@ -231,7 +240,7 @@ function ns.RefreshChar()
   if ns.ScanProfessions then ns.ScanProfessions() end
 end
 
-ns.On("PLAYER_ENTERING_WORLD", function() if ns.loaded then ns.RefreshChar() end end)
+ns.On("PLAYER_ENTERING_WORLD", function() if ns.loaded then ns.enterAt = ns.Clock() ns.RefreshChar() end end)
 ns.On("PLAYER_GUILD_UPDATE", function() if ns.loaded then ns.RefreshChar() end end)
 ns.On("PLAYER_LEVEL_UP", function() if ns.loaded then ns.RefreshChar() end end)
 ns.On("SKILL_LINES_CHANGED", function() if ns.loaded and ns.ScanProfessions then ns.ScanProfessions() end end)

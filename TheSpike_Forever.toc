@@ -2,7 +2,7 @@
 ## Title: The Spike
 ## Notes: Gildenübersicht: Chars, Berufe und Rezepte, per Gildensync mit anderen Mitgliedern geteilt
 ## Author: Klausi Combat
-## Version: 0.4.2
+## Version: 0.4.3
 ## SavedVariables: TheSpikeDB
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 

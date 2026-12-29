@@ -709,5 +709,95 @@ local nx = fresh() CHAT = {} nx.frame._scripts.OnEvent(nx.frame, "PLAYER_ENTERIN
 check(chatCount("aktualisiert") == 0 and not nx.Patchnotes.Pending(), "unbekannte Version: kein Hinweis, kein Absturz")
 GetAddOnMetadata = realMeta
 
+-- ================= v0.4.3: Rezepte bleiben erhalten =================
+installBlizzFuncs() installXML(nil) templatesMissing = {}
+do
+  local realGT = GetTime
+  GetTime = function() return NOW end
+  C_Timer = { After = function(d, fn) TIMERS[#TIMERS + 1] = { at = NOW + d, fn = fn } end }
+  local PROFS = { "Schneiderei", "Kochkunst", "Bergbau" }
+  local shown = { 1, 2, 3 }
+  GetProfessions = function() return table.unpack(shown) end
+  GetProfessionInfo = function(i) return PROFS[i], i, 50, 300 end
+  local win = { prof = "Kochkunst", ids = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 } }
+  C_TradeSkillUI = {
+    GetAllRecipeIDs = function() return win.ids end,
+    GetRecipeInfo = function(id) return { name = "R" .. id, learned = true } end,
+    GetBaseProfessionInfo = function() return { professionName = win.prof } end,
+    IsTradeSkillLinked = function() return false end, IsTradeSkillGuild = function() return false end,
+  }
+  local function logHas(n, pat, lvl) for _, e in ipairs(n.logRing) do if e.text:find(pat) and (not lvl or e.level == lvl) then return true end end return false end
+  local function setup()
+    local n = fresh()
+    local c = n.GetChar(true)
+    c.recipes = { Schneiderei = { [1] = "a" }, Kochkunst = { [2] = "a", [3] = "b", [4] = "c", [5] = "d" }, Bergbau = { [6] = "a" } }
+    shown = { 1, 2, 3 }
+    return n, c
+  end
+  local function fireN(n, e) n.frame._scripts.OnEvent(n.frame, e) end
+
+  -- a) Login: erst nur 1 von 3 Berufen, dann alle
+  local n1, c1 = setup()
+  fireN(n1, "PLAYER_ENTERING_WORLD")
+  shown = { 1 }
+  fireN(n1, "SKILL_LINES_CHANGED") fireN(n1, "PLAYER_GUILD_UPDATE") fireN(n1, "SKILL_LINES_CHANGED")
+  advance(1) fireN(n1, "SKILL_LINES_CHANGED") fireN(n1, "SKILL_LINES_CHANGED")
+  check(c1.recipes.Kochkunst and c1.recipes.Bergbau, "Login: unvollständige Berufsliste löscht nichts")
+  shown = { 1, 2, 3 } advance(6) fireN(n1, "SKILL_LINES_CHANGED")
+  check(c1.recipes.Kochkunst and c1.recipes.Bergbau and #c1.professions == 3, "volle Liste: alles da")
+  shown = { 1 } advance(6) fireN(n1, "SKILL_LINES_CHANGED") advance(6) fireN(n1, "SKILL_LINES_CHANGED")
+  check(c1.recipes.Kochkunst and c1.recipes.Bergbau, "2 Fehl-Scans löschen noch nichts")
+  check(#c1.professions == 3, "fehlende Berufe bleiben vorerst in der Liste (" .. #c1.professions .. ")")
+  shown = { 1, 2, 3 }
+
+  -- b) Namensabweichung Kochen/Kochkunst
+  local n2, c2 = setup()
+  c2.recipes.Kochen = c2.recipes.Kochkunst c2.recipes.Kochkunst = nil
+  fireN(n2, "PLAYER_ENTERING_WORLD") advance(20) fireN(n2, "SKILL_LINES_CHANGED")
+  check(c2.recipes.Kochen == nil and n2.CountRecipes(c2, "Kochkunst") == 4, "Kochen-Rezepte dem Beruf Kochkunst zugeordnet")
+  win.prof = "Kochen" win.ids = { 1, 2, 3, 4, 5 }
+  fireN(n2, "TRADE_SKILL_SHOW") advance(1)
+  check(c2.recipes.Kochen == nil and n2.CountRecipes(c2, "Kochkunst") == 5, "Fenster 'Kochen' speichert unter Kochkunst")
+  fireN(n2, "TRADE_SKILL_CLOSE")
+  win.prof = "Kochkunst" win.ids = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }
+
+  -- c) Beruf wirklich verlernt: 3 Scans, mit Zeitabstand
+  local n3, c3 = setup()
+  fireN(n3, "PLAYER_ENTERING_WORLD") advance(11)
+  shown = { 1, 2 }
+  fireN(n3, "SKILL_LINES_CHANGED") advance(1) fireN(n3, "SKILL_LINES_CHANGED")
+  check(c3.recipes.Bergbau, "kurz hintereinander zählt nur als ein Scan")
+  advance(6) fireN(n3, "SKILL_LINES_CHANGED")
+  check(c3.recipes.Bergbau, "2. Scan: Rezepte noch da")
+  advance(6) fireN(n3, "SKILL_LINES_CHANGED")
+  check(c3.recipes.Bergbau == nil and c3.recipes.Kochkunst, "3. Scan: nur Bergbau entfernt")
+  check(logHas(n3, "Lösche Rezepte von Bergbau", "WARN"), "Warnung im Log")
+  check(c3.recipesBackup and c3.recipesBackup.Bergbau, "Sicherung angelegt")
+  CHAT = {} SlashCmdList.THESPIKE("debug") local d3 = table.concat(CHAT, "\n")
+  check(d3:find("Rezepte je Beruf: ") and d3:find("Kochkunst=4") and d3:find("Berufsliste: Schneiderei, Kochkunst") and d3:find("Letztes Löschen: Bergbau %(1,"), "debug: neue Zeilen")
+  shown = { 1, 2, 3 } advance(6) fireN(n3, "SKILL_LINES_CHANGED")
+  check(c3.recipes.Bergbau and c3.recipes.Bergbau[6] == "a" and c3.recipesBackup.Bergbau == nil, "Beruf wieder da: aus Sicherung wiederhergestellt")
+
+  -- d) halb gefüllte Liste überschreibt nicht sofort
+  local n4, c4 = setup()
+  fireN(n4, "PLAYER_ENTERING_WORLD") advance(11)
+  win.ids = { 1 }
+  fireN(n4, "TRADE_SKILL_SHOW") advance(0.25)
+  check(n4.CountRecipes(c4, "Kochkunst") == 4, "kleiner Scan überschreibt nicht sofort")
+  advance(1) check(n4.CountRecipes(c4, "Kochkunst") == 4, "auch nach 1 s noch alte Daten")
+  advance(4)
+  check(n4.CountRecipes(c4, "Kochkunst") == 1, "nach Bestätigung (>= 3 s, gleiches Ergebnis) übernommen")
+  fireN(n4, "TRADE_SKILL_CLOSE")
+  local n5, c5 = setup()
+  fireN(n5, "PLAYER_ENTERING_WORLD") advance(11)
+  win.ids = { 1 } fireN(n5, "TRADE_SKILL_SHOW") advance(0.25)
+  win.ids = { 1, 2, 3, 4, 5, 6, 7, 8 } advance(1)
+  check(n5.CountRecipes(c5, "Kochkunst") == 8, "halbe Liste füllt sich: volle Liste übernommen")
+  fireN(n5, "TRADE_SKILL_CLOSE")
+
+  GetTime = realGT
+  C_TradeSkillUI, GetProfessions, GetProfessionInfo = nil, nil, nil
+end
+
 print(string.format("%d Checks, %d Fehler", checks, fails))
 return fails

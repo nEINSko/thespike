@@ -4,6 +4,10 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.4.3", date = "29.12.2026", items = {
+    "Behoben: Gespeicherte Rezepte verschwanden manchmal nach dem Neuladen.",
+    "The Spike löscht Rezepte jetzt nur noch, wenn ein Beruf wirklich weg ist.",
+  } },
   { version = "0.4.2", date = "29.12.2026", items = {
     "Neuer Tab Patchnotes: Hier siehst du, was in jeder Version neu ist.",
     "Nach einem Update zeigt dir The Spike die Neuerungen einmal an.",
