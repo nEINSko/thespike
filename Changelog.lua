@@ -4,7 +4,7 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
-  { version = "0.9.0", date = "29.12.2026", items = {
+  { version = "0.10.0", date = "29.12.2026", items = {
     "Neuer Tab \"Gilde\": Online-Stand, Klassenfilter, Suche.",
     "Neues Logo, auch am Minimap-Button.",
   } },

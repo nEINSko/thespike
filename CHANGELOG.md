@@ -1,6 +1,6 @@
 # Patchnotes
 
-## 0.9.0 (29.12.2026)
+## 0.10.0 (29.12.2026)
 - Neuer Tab "Gilde": Online-Stand, Klassenfilter, Suche.
 - Neues Logo, auch am Minimap-Button.
 
