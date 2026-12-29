@@ -451,6 +451,34 @@ local function BuildLine()
     .. " | Addon-TOC-Interface " .. addonToc .. " | Wiki-Stand Forever: 1.60.2"
 end
 
+-- ---------------------------------------------------------------- 6) Logo / Compartment (0.8.3)
+local LOGO_PATH = "Interface\\AddOns\\TheSpike\\Media\\logo-64"
+local function LogoLine()
+  local tex = "nein"
+  local okTex = pcall(function()
+    local f = CreateFrame("Frame")
+    local t = f:CreateTexture()
+    t:SetTexture(LOGO_PATH)
+    local got = true
+    if t.GetTexture then got = t:GetTexture() end
+    tex = got ~= nil and "ok" or "fail (GetTexture leer)"
+  end)
+  if not okTex then tex = "fail" end
+  local meta = "nein"
+  pcall(function()
+    local f = ns.Resolve("C_AddOns.GetAddOnMetadata") or ns.Resolve("GetAddOnMetadata")
+    if type(f) == "function" then
+      local r = f(ns.ADDON_NAME or "TheSpike", "IconTexture")
+      if Kind(r) == "str" then meta = "ja (" .. r .. ")" else meta = "leer" end
+    else
+      meta = "keine Abfrage-API"
+    end
+  end)
+  local comp = false
+  pcall(function() comp = rawget(_G, "AddonCompartmentFrame") ~= nil end)
+  return "Logo: SetTexture " .. tex .. " | AddonCompartmentFrame " .. YN(comp) .. " | IconTexture im TOC erkannt: " .. meta
+end
+
 -- ---------------------------------------------------------------- Ausgabe
 function ns.MeasureLines()
   local out = {}
@@ -465,6 +493,7 @@ function ns.MeasureLines()
     end
   end
   addAll(BuildLine)
+  addAll(LogoLine)
   addAll(RosterLines)
   addAll(BookLines)
   addAll(TipLines)

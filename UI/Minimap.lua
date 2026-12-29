@@ -115,6 +115,28 @@ function ns.ToggleMinimapButton()
   ns.Print(hidden and L.MINIMAP_SHOWN or L.MINIMAP_HIDDEN)
 end
 
+-- Addon-Compartment (Minimap-Menü "Addons"): globale Funktionen, im TOC eingetragen
+-- (## AddonCompartmentFunc / ...OnEnter / ...OnLeave). Fehlt das Feature im Client, werden sie
+-- nie aufgerufen. Alles in pcall, nie eine Chatzeile.
+function TheSpike_OnAddonCompartmentClick()
+  pcall(function() if ns.ToggleWindow then ns.ToggleWindow() end end)
+end
+
+function TheSpike_OnAddonCompartmentEnter(_, anchor)
+  pcall(function()
+    if not GameTooltip or not anchor then return end
+    GameTooltip:SetOwner(anchor, "ANCHOR_LEFT")
+    GameTooltip:ClearLines()
+    GameTooltip:AddLine(L.TITLE .. " " .. tostring(ns.GetVersion()), 1, 0.82, 0)
+    GameTooltip:AddLine(L.TIP_COMPARTMENT, 0.7, 0.7, 0.7)
+    GameTooltip:Show()
+  end)
+end
+
+function TheSpike_OnAddonCompartmentLeave()
+  pcall(function() if GameTooltip then GameTooltip:Hide() end end)
+end
+
 ns.On("PLAYER_ENTERING_WORLD", function()
   if not ns.loaded or button then return end
   local ok, err = pcall(Create)

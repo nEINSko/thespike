@@ -4,6 +4,10 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.8.3", date = "29.12.2026", items = {
+    "Neues Logo in der Addon-Liste.",
+    "Eintrag im Minimap-Menü (falls das Spiel ihn anzeigt).",
+  } },
   { version = "0.8.2", date = "29.12.2026", items = {
     "Debug-Log zeigt mehr Messwerte für kommende Funktionen.",
   } },

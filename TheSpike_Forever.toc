@@ -4,9 +4,12 @@
 ## Notes-deDE: Gilden-Addon: Chars, Berufe und Rezepte deiner Gilde. Wer kann was herstellen?
 ## X-License: All Rights Reserved
 ## Author: Klausi Combat
-## Version: 0.8.2
+## Version: 0.8.3
 ## SavedVariables: TheSpikeDB
-## IconTexture: Interface\Icons\INV_Misc_Book_09
+## IconTexture: Interface\AddOns\TheSpike\Media\logo-64
+## AddonCompartmentFunc: TheSpike_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: TheSpike_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: TheSpike_OnAddonCompartmentLeave
 
 Locale.lua
 Core.lua

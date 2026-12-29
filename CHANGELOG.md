@@ -1,5 +1,9 @@
 # Patchnotes
 
+## 0.8.3 (29.12.2026)
+- Neues Logo in der Addon-Liste.
+- Eintrag im Minimap-Menü (falls das Spiel ihn anzeigt).
+
 ## 0.8.2 (29.12.2026)
 - Debug-Log zeigt mehr Messwerte für kommende Funktionen.
 

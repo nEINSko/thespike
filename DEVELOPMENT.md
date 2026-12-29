@@ -1,6 +1,6 @@
 # The Spike – Entwicklernotizen
 
-Stand: v0.8.2. Die Spieler-Anleitung steht in der [README.md](README.md).
+Stand: v0.8.3. Die Spieler-Anleitung steht in der [README.md](README.md).
 
 **v0.8.2 Messung (nur Debug-Log, keine UI/Chatzeilen, nichts gesendet):** `Measure.lua`, Abschnitt „Messung 0.8.2“ (`ns.MeasureLines`, in `/spike log` und `/spike debug`). Zähler in `db.measure.m082` (`v = 1`, nur Zahlen/Zeitstempel, nie Chattext/Namen/GUIDs). Punkte: Build-Zeile; Gildenliste (je `GUILD_ROSTER_UPDATE`, max. alle 20 s ausgewertet, Zähler je Feld str/Zahl/leer/nil/secret, 2 Beispielzeilen mit `<Name>`); Zauberbuch (C_SpellBook, sonst Classic-Tabs; Treffer nach Namensmuster mit Name/ID/IsSpellKnown); Tooltip (ein `AddTooltipPostCall` pro Sitzung, Zählerzeile); Chat-Sperre (CHAT_MSG_CHANNEL/SAY/YELL/GUILD nur gezählt, `ADDON_RESTRICTION_STATE_CHANGED`, `C_ChatInfo.InChatMessagingLockdown`). Geheime Werte (`issecretvalue`) werden nur klassifiziert, nie verglichen/geformt. Tests: `tests/mock_measure.lua` (Mock-Secret wirft bei jeder Operation).
 

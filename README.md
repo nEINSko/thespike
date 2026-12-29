@@ -1,4 +1,8 @@
+<img src="docs/logo.png" alt="The Spike" width="128">
+
 # The Spike
+
+Nicht mit Riot Games verbunden.
 
 Gilden-Addon für WoW Forever: Sieh, welche Chars, Berufe und Rezepte deine Gilde hat, und finde schnell, wer dir etwas herstellen kann.
 

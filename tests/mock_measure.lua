@@ -206,3 +206,81 @@ check(not pcall(function() return string.find(sv, "Trade") end), "0.8.2(g): ungu
 check(not pcall(function() return sv .. "x" end), "0.8.2(g): Konkatenation wirft")
 secretOff()
 C_TradeSkillUI, GetProfessions, GetProfessionInfo = nil, nil, nil
+
+-- ================= v0.8.3: Logo, Debug-Zeile, Addon-Compartment =================
+do
+  local function logoLine(rep) return rep:match("Logo: SetTexture[^\n]*") or "" end
+  -- (a) Compartment-Frame fehlt (Forever/ältere Clients): Zeile sagt nein, kein Fehler, keine Chatzeile
+  AddonCompartmentFrame = nil
+  GameTooltip._lines = {}
+  CHAT = {}
+  local h = fresh()
+  local lh = logoLine(h.BuildReport())
+  check(lh:find("SetTexture ok", 1, true), "0.8.3(a): Texturtest ok: " .. lh)
+  check(lh:find("AddonCompartmentFrame nein", 1, true), "0.8.3(a): Compartment-Frame nein: " .. lh)
+  check(lh:find("IconTexture im TOC erkannt: ja", 1, true), "0.8.3(a): IconTexture erkannt (Mock liefert Text): " .. lh)
+  check(#CHAT == 0, "0.8.3(a): ruhig, Chatzeilen " .. #CHAT)
+  -- (b) Compartment-Frame da
+  AddonCompartmentFrame = {}
+  check(logoLine(fresh().BuildReport()):find("AddonCompartmentFrame ja", 1, true), "0.8.3(b): Compartment-Frame ja")
+  AddonCompartmentFrame = nil
+  -- (c) Metadaten leer / API fehlt / Textur wirft -> Zeile bleibt, nie Absturz
+  local realMeta = GetAddOnMetadata
+  GetAddOnMetadata = function() return nil end
+  check(logoLine(fresh().BuildReport()):find("IconTexture im TOC erkannt: leer", 1, true), "0.8.3(c): Metadaten leer")
+  GetAddOnMetadata = nil
+  local lc = logoLine(fresh().BuildReport())
+  check(lc:find("keine Abfrage-API", 1, true), "0.8.3(c): keine Abfrage-API: " .. lc)
+  GetAddOnMetadata = realMeta
+  local kk = fresh()
+  local realCF = CreateFrame
+  CreateFrame = function() error("kein Frame") end
+  local ld = logoLine(kk.BuildReport())
+  CreateFrame = realCF
+  check(ld:find("SetTexture fail", 1, true), "0.8.3(c): Textur wirft -> fail: " .. ld)
+  -- (d) Compartment-Funktionen: global, werfen nie, keine Chatzeile
+  local e = fresh()
+  check(type(TheSpike_OnAddonCompartmentClick) == "function" and type(TheSpike_OnAddonCompartmentEnter) == "function"
+    and type(TheSpike_OnAddonCompartmentLeave) == "function", "0.8.3(d): drei globale Funktionen")
+  local anchor = CreateFrame("Frame")
+  CHAT = {}
+  check(pcall(TheSpike_OnAddonCompartmentClick, "TheSpike", {}), "0.8.3(d): Klick wirft nicht")
+  local w = e.Blizz.Peek() or e.Flat.Peek()
+  check(w and w:IsShown(), "0.8.3(d): Klick öffnet das Fenster")
+  TheSpike_OnAddonCompartmentClick("TheSpike", {})
+  check(not w:IsShown(), "0.8.3(d): zweiter Klick schließt (wie /spike)")
+  local lines = {}
+  local oldAdd, oldShow = GameTooltip.AddLine, GameTooltip.Show
+  GameTooltip.AddLine = function(_, t) lines[#lines + 1] = t end
+  check(pcall(TheSpike_OnAddonCompartmentEnter, "TheSpike", anchor), "0.8.3(d): Enter wirft nicht")
+  GameTooltip.AddLine = oldAdd
+  local tip = table.concat(lines, "|")
+  check(tip:find("TheSpike", 1, true) and tip:find("0.3.0", 1, true) and tip:find("Klick: öffnen", 1, true), "0.8.3(d): Tooltip Name+Version+Hinweis: " .. tip)
+  check(pcall(TheSpike_OnAddonCompartmentLeave, "TheSpike", anchor), "0.8.3(d): Leave wirft nicht")
+  check(not GameTooltip:IsShown(), "0.8.3(d): Leave versteckt Tooltip")
+  -- ohne GameTooltip / ohne Anker / ohne Fenster-Funktion: nichts bricht
+  local realTip = GameTooltip
+  GameTooltip = nil
+  check(pcall(TheSpike_OnAddonCompartmentEnter, "TheSpike", anchor) and pcall(TheSpike_OnAddonCompartmentLeave), "0.8.3(d): ohne GameTooltip kein Fehler")
+  GameTooltip = realTip
+  check(pcall(TheSpike_OnAddonCompartmentEnter, "TheSpike", nil), "0.8.3(d): ohne Anker kein Fehler")
+  e.ToggleWindow = function() error("kaputt") end
+  check(pcall(TheSpike_OnAddonCompartmentClick), "0.8.3(d): kaputtes ToggleWindow wirft nicht")
+  check(#CHAT == 0, "0.8.3(d): ruhig, Chatzeilen " .. #CHAT)
+  -- (e) TOCs: Pfad ohne Endung, Addon-Ordner TheSpike, Funktionsnamen, Mediendateien
+  local rootDir = ROOT_DIR
+  for _, tocName in ipairs({ "TheSpike.toc", "TheSpike_Forever.toc" }) do
+    local fh = assert(io.open(rootDir .. "/" .. tocName, "rb")) local t = fh:read("a") fh:close()
+    check(t:find("## IconTexture: Interface\\AddOns\\TheSpike\\Media\\logo-64\n", 1, true), "0.8.3(e): " .. tocName .. " IconTexture")
+    for _, fn in ipairs({ "AddonCompartmentFunc: TheSpike_OnAddonCompartmentClick", "AddonCompartmentFuncOnEnter: TheSpike_OnAddonCompartmentEnter", "AddonCompartmentFuncOnLeave: TheSpike_OnAddonCompartmentLeave" }) do
+      check(t:find("## " .. fn, 1, true), "0.8.3(e): " .. tocName .. " " .. fn)
+    end
+  end
+  for _, sz in ipairs({ 64, 256 }) do
+    local fh = io.open(rootDir .. "/Media/logo-" .. sz .. ".tga", "rb")
+    local hd = fh and fh:read(18) or ""
+    if fh then fh:close() end
+    check(#hd == 18 and hd:byte(3) == 2 and hd:byte(17) == 32 and (hd:byte(18) & 15) == 8
+      and hd:byte(13) + hd:byte(14) * 256 == sz and hd:byte(15) + hd:byte(16) * 256 == sz, "0.8.3(e): logo-" .. sz .. ".tga: Typ 2, 32 bpp, Alpha 8, Größe " .. sz)
+  end
+end
