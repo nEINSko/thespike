@@ -180,7 +180,8 @@ end)
 -- ---------------------------------------------------------------- DB-Init
 local function InitDB()
   local db = _G[ns.DB_GLOBAL]
-  if type(db) ~= "table" then
+  local fresh = type(db) ~= "table" -- frische Installation (keine gespeicherten Daten)
+  if fresh then
     db = {}
     _G[ns.DB_GLOBAL] = db
   end
@@ -198,12 +199,14 @@ local function InitDB()
     if db.chars[newKey] == nil then db.chars[newKey] = db.chars[key] end
     db.chars[key] = nil
   end
+  return fresh
 end
 
 ns.On("ADDON_LOADED", function(_, name)
   if name ~= ns.ADDON_NAME then return end
-  InitDB()
+  local fresh = InitDB()
   ns.loaded = true
+  if ns.Patchnotes then ns.Patchnotes.Check(fresh) end
   ns.Notice("v" .. ns.GetVersion() .. " geladen. /spike für Hilfe.")
 end)
 

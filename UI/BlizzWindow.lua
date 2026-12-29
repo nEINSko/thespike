@@ -288,6 +288,7 @@ local TAB_DEFS = {
   { key = "chars",   label = "TAB_CHARS",   build = BuildCharsTab },
   { key = "profs",   label = "TAB_PROFS",   build = BuildProfsTab },
   { key = "recipes", label = "TAB_RECIPES", build = BuildRecipesTab },
+  { key = "patchnotes", label = "TAB_PATCHNOTES", build = function(panel) return UI.BuildPatchnotes(panel) end },
 }
 
 -- ---------------------------------------------------------------- Fenster
@@ -315,9 +316,14 @@ end
 local function SelectTab(key)
   if not win then return end
   win.activeKey = key
+  if key == "patchnotes" and ns.Patchnotes then ns.Patchnotes.MarkSeen() end
   for i, t in ipairs(win.tabs) do
     local active = (t.key == key)
     t.panel:SetShown(active)
+    if t.key == "patchnotes" and ns.Patchnotes then -- roter Punkt, solange es Neues gibt
+      t.button:SetText(ns.Patchnotes.TabLabel())
+      pcall(PanelTemplates_TabResize, t.button, 0)
+    end
     if active then
       pcall(PanelTemplates_SetTab, win, i)
       if t.ui.Refresh then t.ui.Refresh() end
@@ -439,7 +445,7 @@ local function Build()
 
     local b = CreateFrame("Button", WIN_NAME .. "Tab" .. i, f, "PanelTabButtonTemplate")
     b:SetID(i)
-    b:SetText(L[def.label])
+    b:SetText((def.key == "patchnotes" and ns.Patchnotes) and ns.Patchnotes.TabLabel() or L[def.label])
     if i == 1 then b:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 11, 2)
     else b:SetPoint("TOPLEFT", f.tabs[i - 1].button, "TOPRIGHT", 3, 0) end
     b:SetScript("OnClick", Guard(function() SelectTab(def.key) end))
@@ -461,6 +467,7 @@ local function Build()
   local function Relayout()
     for _, t in ipairs(f.tabs) do
       if t.ui.list and t.ui.list.Layout then t.ui.list.Layout() end
+      if t.ui.Layout then t.ui.Layout() end
     end
   end
   f:SetScript("OnSizeChanged", Guard(Relayout))

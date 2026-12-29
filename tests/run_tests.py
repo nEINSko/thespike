@@ -23,6 +23,23 @@ for toc in ("TheSpike.toc", "TheSpike_Forever.toc"):
             if not (ROOT / line.strip().replace("\\", "/")).exists():
                 print("FAIL TOC verweist auf fehlende Datei:", toc, line); rc = 1
 
+
+# 2b) Patchnotes: CHANGELOG.md <-> Changelog.lua, oberste Version = VERSION, Regeln (1-4 Punkte, max. 80 Zeichen)
+sys.path.insert(0, str(ROOT / "tools"))
+import gen_changelog
+errs = gen_changelog.problems()
+for e in errs:
+    print("FAIL Patchnotes:", e)
+rc |= 1 if errs else 0
+if not errs:
+    print("OK   Patchnotes: Changelog.lua passt zu CHANGELOG.md, oberste Version = VERSION")
+for toc in ("TheSpike.toc", "TheSpike_Forever.toc"):
+    tv = [l.split(":", 1)[1].strip() for l in (ROOT / toc).read_text(encoding="utf-8").splitlines() if l.startswith("## Version:")]
+    if tv != [gen_changelog.current_version()]:
+        print("FAIL", toc, "## Version", tv, "!= VERSION"); rc = 1
+pk = (ROOT / ".pkgmeta").read_text(encoding="utf-8")
+if "manual-changelog:" not in pk or "filename: CHANGELOG.md" not in pk or "markup-type: markdown" not in pk:
+    print("FAIL .pkgmeta: manual-changelog (CHANGELOG.md, markdown) fehlt"); rc = 1
 # 3) Mock-Lauf je TOC
 for toc in ("TheSpike.toc", "TheSpike_Forever.toc"):
     rt = LuaRuntime()

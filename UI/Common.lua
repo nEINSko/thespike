@@ -193,3 +193,62 @@ function UI.RecipeDetail(g)
   end
   return g.name .. "  |cff999999(" .. g.prof .. ")|r", table.concat(lines, "\n")
 end
+
+-- ---------------------------------------------------------------- Tab Patchnotes (beide Stile)
+-- Scrollbarer Text aus ns.Patchnotes.Text(); ohne Daten steht "Keine Patchnotes" da.
+function UI.BuildPatchnotes(panel)
+  local tab = {}
+  local scroll
+  for _, tpl in ipairs({ "UIPanelScrollFrameTemplate", false }) do
+    local ok, f = pcall(CreateFrame, "ScrollFrame", nil, panel, tpl or nil)
+    if ok and f then scroll = f break end
+  end
+  scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -4)
+  scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 4)
+  local child = CreateFrame("Frame", nil, scroll)
+  child:SetSize(500, 100)
+  scroll:SetScrollChild(child)
+  local text = UI.NewFont(child, "GameFontHighlight")
+  text:SetPoint("TOPLEFT", child, "TOPLEFT", 4, -4)
+  if text.SetWordWrap then pcall(text.SetWordWrap, text, true) end
+  if text.SetJustifyV then pcall(text.SetJustifyV, text, "TOP") end
+  if text.SetSpacing then pcall(text.SetSpacing, text, 2) end
+  tab.empty = UI.NewFont(panel, "GameFontDisable", "CENTER")
+  tab.empty:SetPoint("CENTER", panel, "CENTER", 0, 0)
+  tab.empty:SetText(L.NO_PATCHNOTES)
+  tab.scroll, tab.text, tab.child = scroll, text, child
+
+  scroll:EnableMouseWheel(true)
+  scroll:SetScript("OnMouseWheel", UI.Guard(function(self, delta)
+    local cur = self:GetVerticalScroll()
+    local max = self.GetVerticalScrollRange and self:GetVerticalScrollRange() or 0
+    if type(cur) ~= "number" then cur = 0 end
+    if type(max) ~= "number" then max = 0 end
+    self:SetVerticalScroll(math.max(0, math.min(max, cur - delta * 40)))
+  end))
+
+  -- Breite an das Fenster anpassen (Umbruch), Höhe an den Text (damit gescrollt werden kann)
+  function tab.Layout()
+    local w = scroll.GetWidth and scroll:GetWidth()
+    if type(w) ~= "number" or w < 100 then w = 500 end
+    child:SetWidth(w)
+    text:SetWidth(w - 12)
+    local h = text.GetStringHeight and text:GetStringHeight()
+    if type(h) ~= "number" or h <= 0 then
+      local _, n = (text:GetText() or ""):gsub("\n", "\n")
+      h = (n + 1) * 15
+    end
+    child:SetHeight(h + 12)
+  end
+
+  function tab.Refresh()
+    local str = ns.Patchnotes and ns.Patchnotes.Text() or nil
+    text:SetText(str or "")
+    text:SetShown(str ~= nil)
+    scroll:SetShown(str ~= nil)
+    tab.empty:SetShown(str == nil)
+    tab.Layout()
+    if scroll.SetVerticalScroll then scroll:SetVerticalScroll(0) end
+  end
+  return tab
+end

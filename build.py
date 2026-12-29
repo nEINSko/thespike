@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
 """Baut TheSpike-<version>.zip (Ordner TheSpike/ im ZIP-Root). Version aus VERSION-Datei,
 wird in die TOCs im ZIP geschrieben (## Version). Aufruf: python3 build.py"""
-import pathlib, re, zipfile
+import pathlib, re, sys, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "tools"))
+import gen_changelog
+
+# Changelog.lua frisch aus CHANGELOG.md erzeugen (bricht ab, wenn die Regeln verletzt sind).
+try:
+    gen_changelog.generate()
+except ValueError as exc:
+    sys.exit("CHANGELOG.md fehlerhaft:\n" + str(exc))
 NAME = "TheSpike"  # Ordnername im ZIP = TOC-Basisname
 version = (ROOT / "VERSION").read_text().strip()
 out_dir = ROOT / "dist"

@@ -1,0 +1,35 @@
+-- The Spike / Changelog.lua
+-- AUTOMATISCH ERZEUGT aus CHANGELOG.md (python3 tools/gen_changelog.py). NICHT von Hand ändern.
+local _, ns = ...
+ns = ns or {}
+
+ns.Changelog = {
+  { version = "0.4.2", date = "29.12.2026", items = {
+    "Neuer Tab Patchnotes: Hier siehst du, was in jeder Version neu ist.",
+    "Nach einem Update zeigt dir The Spike die Neuerungen einmal an.",
+  } },
+  { version = "0.4.1", date = "29.12.2026", items = {
+    "Neuer Knopf Debug-Log: So meldest du Fehler ganz einfach.",
+    "The Spike schreibt jetzt kaum noch in den Chat (Ruhiger Modus).",
+  } },
+  { version = "0.4.0", date = "29.12.2026", items = {
+    "Neu: Gildensync. Du siehst Chars, Berufe und Rezepte deiner Gildenmitglieder.",
+    "Das klappt bei allen Mitgliedern, die The Spike auch haben.",
+  } },
+  { version = "0.3.2", date = "29.12.2026", items = {
+    "Rezepte werden jetzt zuverlässig erfasst, wenn du einen Beruf öffnest.",
+  } },
+  { version = "0.3.1", date = "29.12.2026", items = {
+    "Behoben: Das Spielfenster ließ sich nicht öffnen.",
+  } },
+  { version = "0.3.0", date = "28.12.2026", items = {
+    "Neues Fenster im Look des Spiels.",
+  } },
+  { version = "0.2.0", date = "28.12.2026", items = {
+    "Fenster mit Chars, Berufen und Rezeptsuche.",
+    "Neuer Minimap-Button zum Öffnen.",
+  } },
+  { version = "0.1.0", date = "28.12.2026", items = {
+    "Erste Version: speichert deine Chars, Berufe und Rezepte.",
+  } },
+}

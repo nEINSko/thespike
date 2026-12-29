@@ -1,4 +1,4 @@
-# The Spike – Gilden-Addon v0.4.0
+# The Spike – Gilden-Addon v0.4.2
 
 Erfasst pro Char Basisdaten, Berufe und gelernte Rezepte und teilt sie per **Gildensync** mit Gildenmitgliedern, die The Spike ebenfalls haben.
 Ziel-Client: WoW Forever (Patch 1.60.1, `## Interface: 16001`). Defensiv programmiert: fehlende APIs
@@ -26,6 +26,7 @@ Daten liegen in `WTF/Account/<ACCOUNT>/SavedVariables/TheSpikeDB.lua` (account-w
 | `/spike` | Hauptfenster öffnen/schließen |
 | `/spike minimap` | Minimap-Button aus-/einblenden |
 | `/spike debug` | Clientversion und welche APIs vorhanden sind |
+| `/spike patchnotes` (auch `/spike neu`) | öffnet den Tab Patchnotes |
 | `/spike log` | öffnet das Debug-Log-Fenster (fertig markiert, Strg+C) |
 | `/spike ruhig [an|aus]` | Ruhiger Modus (Standard an): keine Routinezeilen im Chat |
 
@@ -123,10 +124,12 @@ liefert der Client keinen Link, wird das Rezept übersprungen (`/spike debug` ze
 - Später: `Sync.lua` (SendAddonMessage GUILD, ChatThrottleLib, max. 255 Zeichen), Fenster-UI.
 
 ## Release erstellen (GitHub)
-1. Version in `VERSION` erhöhen und in beiden `*.toc` bei `## Version:` angleichen (der Packager ändert die TOC nicht).
-2. Committen, annotierten Tag setzen und pushen:
+1. **Patchnotes zuerst:** `CHANGELOG.md` (einzige Quelle, Markdown) oben um die neue Version ergänzen: `## 0.4.3 (TT.MM.JJJJ)` und 1-4 Punkte `- ...`, je höchstens 80 Zeichen, Alltagssprache für Spieler, keine Fachbegriffe, Fehler als „Behoben: ...“. Skript und Tests lehnen alles andere ab.
+2. Dann `python3 tools/gen_changelog.py`: erzeugt `Changelog.lua` (mitcommitten; die GitHub-Action führt kein `build.py` aus. `--check` prüft nur). Der Packager nutzt `CHANGELOG.md` danach auch als Text der GitHub-Release-Seite (`.pkgmeta`: `manual-changelog`).
+3. Zuletzt Version in `VERSION` erhöhen und in beiden `*.toc` bei `## Version:` angleichen (der Packager ändert die TOC nicht). Tests prüfen: oberste Version in `CHANGELOG.md` = `VERSION` = TOCs.
+4. Committen, annotierten Tag setzen und pushen:
    `git tag -a v<version> -m "v<version>"` und `git push origin main v<version>`
-3. Die Action `.github/workflows/release.yml` packt mit BigWigsMods/packager das ZIP (`TheSpike-v<version>-forever.zip`)
+5. Die Action `.github/workflows/release.yml` packt mit BigWigsMods/packager das ZIP (`TheSpike-v<version>-forever.zip`)
    plus `release.json` und legt das GitHub-Release an. Voraussetzung: Repo-Einstellung „Workflow permissions“ = Read and write.
 Der Workflow bricht ab, wenn Tag, `VERSION` und TOC-Version nicht übereinstimmen.
 Umbenennen betrifft: Ordner/`*.toc`-Namen, `## Title`, `## SavedVariables`, `ns.DISPLAY_NAME`, `ns.DB_GLOBAL`, `NAME` in `build.py`, `package-as` in `.pkgmeta`, `SLASH_`-Konstanten.

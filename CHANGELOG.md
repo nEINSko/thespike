@@ -1,15 +1,29 @@
-# Changelog
-## 0.4.1
-- Neu: Ruhiger Modus (Standard): The Spike schreibt nichts mehr in den Chat. Routinemeldungen stehen im Debug-Log; bei einem Fehler erscheint höchstens eine Zeile pro Sitzung. Schalter im Fenster oder `/spike ruhig`.
-- Neu: Knopf „Debug-Log“ (und `/spike log`) zum einfachen Fehler melden: Fenster mit fertig markiertem Text, nur Strg+C und einfügen.
-- Neu: Protokoll-Ringpuffer (200 Einträge, nur Sitzung; die letzten 20 Fehler bleiben nach /reload erhalten).
+# Patchnotes
 
+## 0.4.2 (29.12.2026)
+- Neuer Tab Patchnotes: Hier siehst du, was in jeder Version neu ist.
+- Nach einem Update zeigt dir The Spike die Neuerungen einmal an.
 
-## 0.4.0
-- Neu: Gildensync (Chars, Berufe, Rezepte) per Addon-Nachrichten GUILD/WHISPER, ohne Server.
-- Neu: `Comm.lua` (Versand über ChatThrottleLib, Fallback eigene Queue) und `Sync.lua` (Protokoll, Validierung).
-- Neu: Spalte „Quelle“, Online-Anzeige, Statuszeile, Schalter „Sync aktiv“, Button „Jetzt abgleichen“, `/spike sync`.
-- `/spike debug` zeigt Sync-Zustand. Neue Mock-Tests `tests/mock_sync.lua` (mehrere simulierte Clients).
+## 0.4.1 (29.12.2026)
+- Neuer Knopf Debug-Log: So meldest du Fehler ganz einfach.
+- The Spike schreibt jetzt kaum noch in den Chat (Ruhiger Modus).
 
-## 0.3.2
-- Rezept-Scan für Forever (Nachlade-Events, Debug-Ausgabe).
+## 0.4.0 (29.12.2026)
+- Neu: Gildensync. Du siehst Chars, Berufe und Rezepte deiner Gildenmitglieder.
+- Das klappt bei allen Mitgliedern, die The Spike auch haben.
+
+## 0.3.2 (29.12.2026)
+- Rezepte werden jetzt zuverlässig erfasst, wenn du einen Beruf öffnest.
+
+## 0.3.1 (29.12.2026)
+- Behoben: Das Spielfenster ließ sich nicht öffnen.
+
+## 0.3.0 (28.12.2026)
+- Neues Fenster im Look des Spiels.
+
+## 0.2.0 (28.12.2026)
+- Fenster mit Chars, Berufen und Rezeptsuche.
+- Neuer Minimap-Button zum Öffnen.
+
+## 0.1.0 (28.12.2026)
+- Erste Version: speichert deine Chars, Berufe und Rezepte.

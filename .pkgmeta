@@ -1,8 +1,15 @@
 package-as: TheSpike
 
+# Release-Text (GitHub-Release-Seite): unsere kurze, von Hand gepflegte CHANGELOG.md.
+# Ohne diesen Block würde der Packager selbst ein Changelog aus dem Git-Log erzeugen.
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
 ignore:
   - dist
   - tests
+  - tools
   - build.py
   - build.sh
   - VERSION

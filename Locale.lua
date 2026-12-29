@@ -12,6 +12,10 @@ L.CLOSE            = "Schließen"
 L.TAB_CHARS        = "Chars"
 L.TAB_PROFS        = "Berufe"
 L.TAB_RECIPES      = "Rezepte"
+L.TAB_PATCHNOTES   = "Patchnotes"
+L.PN_VERSION       = "Version %s"
+L.NO_PATCHNOTES    = "Keine Patchnotes"
+L.PN_UPDATED       = "The Spike wurde auf %s aktualisiert: /spike patchnotes"
 
 L.COL_NAME         = "Name"
 L.COL_REALM        = "Realm"
@@ -63,7 +67,7 @@ L.STYLE_FALLBACK   = "Blizzard-Fenster fehlgeschlagen, einfacher Stil wird genut
 L.STYLE_USAGE      = "Nutzung: /spike stil blizzard|einfach"
 L.RESET_WIN        = "Fensterposition und -größe zurückgesetzt."
 
-L.HELP             = "Befehle: /spike (Fenster) | status | chars | find <Rezept> | sync [an|aus|jetzt] | stil | minimap | debug | log | ruhig"
+L.HELP             = "Befehle: /spike (Fenster) | status | chars | find <Rezept> | sync [an|aus|jetzt] | stil | minimap | patchnotes | debug | log | ruhig"
 
 -- Debug-Log und Ruhiger Modus (v0.4.1)
 L.LOG_BUTTON       = "Debug-Log"

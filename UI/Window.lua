@@ -60,6 +60,8 @@ end
 
 -- ShowWindow([tabKey], [suchtext]); true, wenn ein Fenster offen ist.
 function ns.ShowWindow(tabKey, search)
+  -- Nach einem Update zuerst die Patchnotes zeigen (nur wenn kein Tab ausdrücklich gewünscht ist).
+  if tabKey == nil and ns.Patchnotes and ns.Patchnotes.Pending() then tabKey = "patchnotes" end
   local style = Active()
   if style == "blizzard" then
     local ok, res, err = pcall(ns.Blizz.Show, tabKey, search)

@@ -39,6 +39,10 @@ end
 
 ns.Commands.window = function() if ns.ToggleWindow then ns.ToggleWindow() end end
 
+-- /spike patchnotes (oder /spike neu): Fenster auf dem Tab Patchnotes.
+ns.Commands.patchnotes = function() if ns.ShowWindow then ns.ShowWindow("patchnotes") end end
+ns.Commands.neu = ns.Commands.patchnotes
+
 -- /spike sync [an|aus|jetzt]: ohne Argument Status im Chat.
 ns.Commands.sync = function(arg)
   arg = (arg or ""):lower()

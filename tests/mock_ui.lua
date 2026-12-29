@@ -164,7 +164,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 14, "TOC hat 14 Lua-Dateien, hat " .. #toc)
+check(#toc == 16, "TOC hat 16 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -179,7 +179,7 @@ check(#ns.GetAllChars() == 0, "leere DB")
 check(ns.ShowWindow(), "ShowWindow bei leerer DB")
 local w = ns.GetWindow()
 check(w:IsShown(), "Fenster offen")
-check(#w.tabs == 3, "3 Tabs")
+check(#w.tabs == 4 and w.tabs[4].key == "patchnotes", "4 Tabs, Patchnotes am Ende")
 for _, t in ipairs(w.tabs) do check(t.ui.Refresh ~= nil, "Tab hat Refresh: " .. t.key) end
 check(w.activeKey == "chars", "Start-Tab Chars")
 for _, k in ipairs({ "profs", "recipes", "chars" }) do ns.ShowWindow(k) check(w.activeKey == k, "Tab " .. k) end
@@ -286,7 +286,7 @@ check(n3.ShowWindow(), "ShowWindow Blizzard")
 local bw = n3.Blizz.Peek()
 check(bw and bw:IsShown() and bw == n3.GetWindow(), "Blizzard-Fenster offen")
 check(n3.Flat.Peek() == nil, "einfaches Fenster nicht gebaut")
-check(#bw.tabs == 3, "Blizzard: 3 Tabs")
+check(#bw.tabs == 4 and bw.tabs[4].key == "patchnotes", "Blizzard: 4 Tabs, Patchnotes am Ende")
 check(bw.tabs[1].button._points == nil or true, "Tabs")
 check(UISpecialFrames[1] == "TheSpikeBlizzFrame", "Blizzard: ESC (UISpecialFrames)")
 local cl3 = bw.tabs[1].ui.list
@@ -610,6 +610,104 @@ local nold = fresh() nold.DB().quiet = nil nold.frame._scripts.OnEvent(nold.fram
 check(nold.DB().quiet == true, "bestehende DB ohne Wert -> ruhig")
 nold.Print("x") nold.Notice("routine") check(#nold.logRing >= 1, "Notice schreibt ins Log")
 C_TradeSkillUI, GetProfessions, GetProfessionInfo = nil, nil, nil, nil
+
+-- ================= v0.4.2: Patchnotes + Neu-Hinweis =================
+installBlizzFuncs() installXML(nil) templatesMissing = {}
+local realMeta = GetAddOnMetadata
+local function setVersion(v) GetAddOnMetadata = function() return v end end
+local function tabOf(win, key) for _, t in ipairs(win.tabs) do if t.key == key then return t end end end
+
+-- a) Tab baut in beiden Stilen, zeigt Text mit Version, Datum und "•"
+setVersion("0.4.2")
+local np = fresh()
+check(type(np.Changelog) == "table" and #np.Changelog >= 8, "Changelog-Daten geladen")
+check(np.DB().seenVersion == "0.4.2", "frische Installation: Version still gemerkt")
+for _, style in ipairs({ "blizzard", "flat" }) do
+  np.Settings().style = style
+  _G.TheSpikeMainFrame, _G.TheSpikeBlizzFrame = nil, nil np.Blizz.Get() -- Fenster neu
+  CHAT = {}
+  check(np.ShowWindow("patchnotes"), style .. ": ShowWindow(patchnotes)")
+  local win = np.GetWindow()
+  check(np.ActiveStyle() == style, style .. ": Stil aktiv")
+  check(#win.tabs == 4 and win.tabs[4].key == "patchnotes", style .. ": Tab am Ende der Leiste")
+  check(win.activeKey == "patchnotes", style .. ": Tab aktiv")
+  local pt = tabOf(win, "patchnotes").ui
+  check(pt.text and pt.text._text:find("Version 0.4.2", 1, true) and pt.text._text:find("\226\128\162", 1, true), style .. ": Text mit Version und Punkt")
+  check(pt.text._text:find("|cffffd100Version 0.4.2", 1, true), style .. ": Überschrift gold")
+  check(pt.text._text:find("(29.12.2026)", 1, true), style .. ": Datum")
+  check(pt.text._text:find("Version 0.4.2", 1, true) < pt.text._text:find("Version 0.4.1", 1, true), style .. ": neueste oben")
+  check(pt.empty._shown == false, style .. ": 'Keine Patchnotes' versteckt")
+  check(pt.scroll and pt.scroll._scripts.OnMouseWheel, style .. ": scrollbar")
+  pt.scroll._scripts.OnMouseWheel(pt.scroll, -1)
+  if win._scripts.OnSizeChanged then win._scripts.OnSizeChanged(win) end
+  check(chatCount("Fehler") == 0, style .. ": keine Fehlermeldung")
+end
+
+-- b) fehlendes / kaputtes Changelog-Objekt: kein Absturz, "Keine Patchnotes"
+for name, bad in pairs({ nilvalue = false, notTable = "kaputt", empty = {}, junk = { 5, "x", { version = {} }, { version = "1.0", items = "nein" } } }) do
+  for _, style in ipairs({ "blizzard", "flat" }) do
+    local nb = fresh()
+    nb.Changelog = bad or nil
+    nb.Settings().style = style
+    CHAT = {}
+    local ok = pcall(nb.ShowWindow, "patchnotes")
+    local win = nb.GetWindow()
+    check(ok and win and win:IsShown(), name .. "/" .. style .. ": Fenster ohne Absturz")
+    local pt = tabOf(win, "patchnotes").ui
+    if name == "junk" then
+      check(pt.text._text:find("Version 1.0", 1, true), name .. "/" .. style .. ": Rest bleibt lesbar")
+    else
+      check(pt.empty._shown == true and pt.empty._text == "Keine Patchnotes", name .. "/" .. style .. ": zeigt 'Keine Patchnotes'")
+    end
+    check(chatCount("Fehler") == 0, name .. "/" .. style .. ": keine Fehlermeldung")
+  end
+end
+
+-- c) Neu-Hinweis: Update -> Chatzeile genau einmal, Tab beim ersten Öffnen, roter Punkt; danach nie wieder
+setVersion("0.4.1")
+local nu = fresh()
+nu.DB().seenVersion = "0.4.1" nu.DB().announcedVersion = nil
+setVersion("0.4.2")
+nu.frame._scripts.OnEvent(nu.frame, "ADDON_LOADED", "TheSpike") -- Neustart mit alter DB
+check(nu.Patchnotes.Pending(), "Update erkannt (seenVersion alt)")
+check(nu.Patchnotes.TabLabel():find("ff3030", 1, true), "roter Punkt am Tab-Titel")
+CHAT = {}
+nu.frame._scripts.OnEvent(nu.frame, "PLAYER_ENTERING_WORLD")
+check(chatCount("aktualisiert: /spike patchnotes") == 1 and chatCount("auf 0.4.2 aktualisiert") == 1, "Chatzeile 'The Spike wurde auf 0.4.2 aktualisiert: /spike patchnotes'")
+nu.frame._scripts.OnEvent(nu.frame, "PLAYER_ENTERING_WORLD")
+nu.frame._scripts.OnEvent(nu.frame, "PLAYER_ENTERING_WORLD")
+check(chatCount("aktualisiert") == 1, "Chatzeile nur einmal (auch bei /reload-Events), waren " .. chatCount("aktualisiert"))
+check(nu.DB().seenVersion == "0.4.1", "Hinweis allein setzt seenVersion nicht")
+nu.ShowWindow() -- normales Öffnen
+check(nu.GetWindow().activeKey == "patchnotes", "erstes Öffnen nach Update zeigt Patchnotes-Tab")
+check(nu.DB().seenVersion == "0.4.2" and not nu.Patchnotes.Pending(), "danach als gesehen gespeichert")
+check(not nu.Patchnotes.TabLabel():find("ff3030", 1, true), "roter Punkt weg")
+nu.GetWindow():Hide() nu.ShowWindow("chars")
+nu.ToggleWindow() nu.ToggleWindow()
+check(nu.GetWindow().activeKey == "chars", "zweites Öffnen: normaler Start-Tab")
+CHAT = {} nu.frame._scripts.OnEvent(nu.frame, "ADDON_LOADED", "TheSpike") nu.frame._scripts.OnEvent(nu.frame, "PLAYER_ENTERING_WORLD")
+check(chatCount("aktualisiert") == 0, "gleiche Version: nie ein Hinweis")
+
+-- d) gleiche Version / frische Installation: nie ein Hinweis
+local ns_ = fresh()
+CHAT = {} ns_.frame._scripts.OnEvent(ns_.frame, "PLAYER_ENTERING_WORLD")
+check(chatCount("aktualisiert") == 0 and not ns_.Patchnotes.Pending(), "frische Installation: kein Hinweis, kein Punkt")
+ns_.ShowWindow()
+check(ns_.GetWindow().activeKey ~= "patchnotes", "frische Installation: Fenster startet normal")
+SlashCmdList.THESPIKE("neu")
+check(ns_.GetWindow().activeKey == "patchnotes", "/spike neu öffnet den Tab")
+ns_.ShowWindow("chars") SlashCmdList.THESPIKE("patchnotes")
+check(ns_.GetWindow().activeKey == "patchnotes", "/spike patchnotes öffnet den Tab")
+-- Update im Ruhigen Modus: Chatzeile kommt trotzdem (nur einmal)
+setVersion("0.4.1") local nq2 = fresh() nq2.DB().quiet = true
+setVersion("0.4.2") nq2.DB().seenVersion = "0.4.1"
+CHAT = {} nq2.frame._scripts.OnEvent(nq2.frame, "PLAYER_ENTERING_WORLD")
+check(chatCount("aktualisiert") == 1, "Ruhiger Modus: Update-Zeile erscheint einmal")
+-- Version unbekannt ('?'): nichts passiert
+GetAddOnMetadata = function() return nil end
+local nx = fresh() CHAT = {} nx.frame._scripts.OnEvent(nx.frame, "PLAYER_ENTERING_WORLD")
+check(chatCount("aktualisiert") == 0 and not nx.Patchnotes.Pending(), "unbekannte Version: kein Hinweis, kein Absturz")
+GetAddOnMetadata = realMeta
 
 print(string.format("%d Checks, %d Fehler", checks, fails))
 return fails

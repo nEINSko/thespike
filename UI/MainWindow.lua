@@ -426,16 +426,19 @@ local TAB_DEFS = {
   { key = "chars",   label = "TAB_CHARS",   build = BuildCharsTab },
   { key = "profs",   label = "TAB_PROFS",   build = BuildProfsTab },
   { key = "recipes", label = "TAB_RECIPES", build = BuildRecipesTab },
+  { key = "patchnotes", label = "TAB_PATCHNOTES", build = function(panel) return ns.UI.BuildPatchnotes(panel) end },
 }
 
 local function SelectTab(key)
   if not win then return end
   win.activeKey = key
+  if key == "patchnotes" and ns.Patchnotes then ns.Patchnotes.MarkSeen() end
   for _, t in ipairs(win.tabs) do
     local active = (t.key == key)
     t.panel:SetShown(active)
     if t.button.text then
-      t.button.text:SetText((active and "|cffffd100" or "|cffaaaaaa") .. L[t.label] .. "|r")
+      local label = (t.key == "patchnotes" and ns.Patchnotes) and ns.Patchnotes.TabLabel() or L[t.label]
+      t.button.text:SetText((active and "|cffffd100" or "|cffaaaaaa") .. label .. "|r")
     end
     SetColor(t.button.bg, active and 0.25 or 0.1, active and 0.22 or 0.1, active and 0.1 or 0.12, 0.95)
     if active and t.ui.Refresh then t.ui.Refresh() end
