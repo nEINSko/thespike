@@ -425,6 +425,47 @@ local function isOwn(owner)
   return false
 end
 
+local function profNames(list)
+  local t, n = {}, 0
+  for _, p in ipairs(type(list) == "table" and list or {}) do
+    if type(p) == "table" and type(p.name) == "string" then t[p.name] = true n = n + 1 end
+  end
+  return t, n
+end
+
+local function sameProfs(a, b)
+  local ta, na = profNames(a)
+  local tb, nb = profNames(b)
+  if na == 0 or na ~= nb then return false end
+  for k in pairs(ta) do if not tb[k] then return false end end
+  return true
+end
+
+-- true, wenn der Schlüssel ein alter Vornamen-Schlüssel (ohne Leerzeichen) ist, der zu genau EINEM eigenen
+-- Char passt (gleicher erster Namensteil; mit set zusätzlich Klasse und Level oder Berufe gleich).
+-- Das ist das Echo eines eigenen Chars, den ein altes Addon unter dem Vornamen zurückschickt.
+local function isEcho(owner, set)
+  local db = ns.DB()
+  if not (db and type(db.chars) == "table") then return false end
+  local n, r = nameParts(owner)
+  if not n or n:find("%s") or n == "" then return false end
+  local hits = 0
+  for key, c in pairs(db.chars) do
+    local n2, r2 = nameParts(key)
+    local first = n2 and n2:match("^(%S+)")
+    if first == n and type(c) == "table" and (r2 == r or r2 == ns.REALM_FALLBACK or r == ns.REALM_FALLBACK) then
+      local ok = true
+      if set then
+        local cls, cls2 = tostring(set.class or ""):upper(), tostring(c.class or ""):upper()
+        ok = cls ~= "" and cls == cls2
+          and ((tonumber(set.level) ~= nil and tonumber(set.level) == tonumber(c.level)) or sameProfs(set.professions, c.professions))
+      end
+      if ok then hits = hits + 1 end
+    end
+  end
+  return hits == 1
+end
+
 local function guildTable(create)
   local db, g = ns.DB(), Sync.GuildName()
   if not (db and g) then return nil end
@@ -459,7 +500,7 @@ local function heldEntries()
   local extra = {}
   if gt then
     for owner, e in pairs(gt) do
-      if type(e) == "table" and validOwner(owner) and type(e.sum) == "string" then
+      if type(e) == "table" and validOwner(owner) and type(e.sum) == "string" and not isEcho(owner, e) then
         extra[#extra + 1] = { owner = owner, stamp = tonumber(e.stamp) or 0, sum = e.sum }
       end
     end
@@ -539,7 +580,8 @@ function Sync.GuildEntries()
   local gt = db and g and type(db.guild) == "table" and db.guild[g]
   if type(gt) ~= "table" then return out end
   for owner, e in pairs(gt) do
-    if validOwner(owner) and type(e) == "table" and type(e.professions) == "table" and type(e.rids) == "table" then
+    if validOwner(owner) and type(e) == "table" and type(e.professions) == "table" and type(e.rids) == "table"
+      and not isEcho(owner, e) then
       local v = viewCache[e]
       if not v or v.sum ~= e.sum or (v.retryAt and Comm.Now() >= v.retryAt) then
         v = buildView(e)
@@ -555,7 +597,26 @@ function Sync.GuildCount()
   local db, g = ns.DB(), Sync.DisplayGuild()
   local gt = db and g and type(db.guild) == "table" and db.guild[g]
   local n = 0
-  if type(gt) == "table" then for _ in pairs(gt) do n = n + 1 end end
+  if type(gt) == "table" then
+    for owner, e in pairs(gt) do
+      if not (type(e) == "table" and isEcho(owner, e)) then n = n + 1 end
+    end
+  end
+  return n
+end
+
+-- Entfernt gespeicherte Echo-Einträge (alter Vornamen-Schlüssel eines eigenen Chars) aus der Gilden-Tabelle.
+function Sync.PurgeEchoes()
+  local gt = guildTable(false)
+  if not gt then return 0 end
+  local n = 0
+  for owner, e in pairs(gt) do
+    if type(e) == "table" and isEcho(owner, e) then
+      gt[owner] = nil
+      n = n + 1
+      ns.Log("INFO", "Echo eines eigenen Chars (alter Schlüssel) entfernt: " .. tostring(owner))
+    end
+  end
   return n
 end
 
@@ -744,7 +805,7 @@ local function onSets(sender, channel, text)
     stamp = owner and toInt(stamp, 1000000000, 99999999999)
     if not (owner and stamp and #sum == 8 and validOwner(owner)) or stamp > t + DAY then
       reject("S-Eintrag ungültig")
-    elseif not isOwn(owner) then
+    elseif not isOwn(owner) and not isEcho(owner) then
       consider(owner, stamp, sum, sender)
     end
   end
@@ -767,6 +828,10 @@ function Sync.Ingest(owner, stamp, sum, payload, sender)
   local set, why = Sync.Parse(payload)
   if not set then reject("Parse: " .. tostring(why)) return false end
   if isOwn(owner) then reject("eigener Char") return false end
+  if isEcho(owner, set) then
+    ns.Log("INFO", "Echo eines eigenen Chars (alter Schlüssel) von " .. short(sender) .. " verworfen: " .. tostring(owner))
+    return false
+  end
   if stamp > now() + DAY then reject("Stempel in der Zukunft") return false end
   local gt = guildTable(true)
   if not gt then return false end
@@ -920,7 +985,7 @@ Comm.onTick = function(clock)
   end
   if clock >= nextAt.roster then
     nextAt.roster = clock + 300
-    if st.started then Sync.UpdateRoster(true) end
+    if st.started then Sync.UpdateRoster(true) Sync.PurgeEchoes() end
   end
   if clock >= nextAt.clean then nextAt.clean = clock + 3600 pcall(Sync.Cleanup) end
 end
@@ -931,6 +996,7 @@ function Sync.Start()
   if not Sync.GuildName() then return false end
   st.started = true
   Sync.PurgeSelfPeers()
+  Sync.PurgeEchoes()
   ns.Log("INFO", "Sync gestartet, Gilde " .. tostring(Sync.GuildName()))
   Comm.Register()
   Sync.UpdateRoster(true)
@@ -968,8 +1034,11 @@ end
 function Sync.StatusLine()
   if not Sync.Enabled() then return L.SYNC_LINE_OFF end
   if not Sync.InGuild() then return L.SYNC_LINE_NOGUILD end
-  return string.format(L.SYNC_LINE, Sync.PeerCount(), Sync.GuildCount(),
-    st.lastExchange and Sync.FormatAge(st.lastExchange) or L.NEVER)
+  local members, chars = Sync.PeerCount(), #ns.GetAllChars()
+  local m = string.format(members == 1 and L.SYNC_MEMBER_1 or L.SYNC_MEMBER_N, members)
+  local c = string.format(chars == 1 and L.SYNC_CHAR_1 or L.SYNC_CHAR_N, chars)
+  if not st.lastExchange then return string.format(L.SYNC_LINE_NEVER, m, c) end
+  return string.format(L.SYNC_LINE, m, c, Sync.FormatAge(st.lastExchange))
 end
 
 function Sync.DebugLines()

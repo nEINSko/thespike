@@ -195,7 +195,7 @@ for _, g in ipairs(hits or {}) do for _, ch in ipairs(g.chars) do if ch.entry.so
 check(viaGuild, "Rezeptsuche findet Rezepte fremder Chars")
 on(B, B.slash, "sync") on(B, B.slash, "debug")
 local txt = table.concat(CHAT, "\n")
-check(txt:find("Sync: %d+ Mitglieder mit Addon"), "/spike sync zeigt Statuszeile")
+check(txt:find("Sync: %d+ Mitglied", 1) and txt:find("mit The Spike", 1, true), "/spike sync zeigt Statuszeile")
 check(txt:find("registriert: ja"), "/spike debug: Prefix registriert")
 check(on(B, B.ns.Sync.StatusLine):find("Chars"), "StatusLine")
 check(on(B, B.ns.Sync.FormatAge, os.time() - 7200):find("2 h"), "Alter 'vor 2 h'")
@@ -458,6 +458,74 @@ do
     return ok1
   end)
   check(ser, "Serialize vorhanden")
+  setRoster(saved)
+end
+
+-- ---------------------------------------------------------------- v0.5.5: Echo alter Schlüssel verwerfen
+do
+  local saved = {}
+  for i, v in ipairs(ROSTER) do saved[i] = v end
+  local function setRoster(list) for i = #ROSTER, 1, -1 do ROSTER[i] = nil end for i, v in ipairs(list) do ROSTER[i] = v end end
+  setRoster({ "Klausi Combat", "Klausi Heal", "Dingo Tx", "Anna" })
+  local K = newClient("Klausi", { isolated = true })
+  fireEv(K, "PLAYER_ENTERING_WORLD")
+  local S = K.ns.Sync
+  local db
+  on(K, function()
+    db = _G.TheSpikeDB
+    for k in pairs(db.chars) do db.chars[k] = nil end
+    db.chars["Forever-Klausi Combat"] = { class = "WARRIOR", level = 42, professions = { { name = "Schneiderei", skill = 10, max = 300 } }, recipes = {}, updated = os.time() }
+  end)
+  local gt = on(K, function() return K.db.guild and K.db.guild[S.GuildName()] or nil end)
+  local function mk(class, level, profs)
+    local ps = {}
+    for i, p in ipairs(profs) do ps[i] = { name = p, skill = 10, max = 300 } end
+    return { class = class, race = "Human", level = level, guild = "", professions = ps, rids = { [profs[1]] = { 11, 12 } } }
+  end
+  local function ingest(owner, set, sender)
+    local pl = S.Serialize(set)
+    return on(K, S.Ingest, owner, os.time(), S.Checksum(pl), pl, sender or "Dingo Tx-Forever")
+  end
+  local function held() return on(K, function() return K.db.guild and K.db.guild[S.GuildName()] or {} end) end
+  check(ingest("Forever-Klausi", mk("WARRIOR", 42, { "Schneiderei" })) == false and held()["Forever-Klausi"] == nil, "Echo (alter Vorname, gleiche Klasse/Level) verworfen")
+  local logged = false
+  for _, e in ipairs(K.ns.logRing) do if e.text:find("Echo eines eigenen Chars (alter Schlüssel) von Dingo Tx verworfen: Forever-Klausi", 1, true) then logged = true end end
+  check(logged, "Echo wird mit INFO geloggt")
+  check(ingest("Forever-Klausi Heal", mk("PRIEST", 42, { "Kochen" })) == true and held()["Forever-Klausi Heal"], "Klausi Heal (Key mit Leerzeichen) normal gespeichert")
+  check(ingest("Forever-Klausi", mk("MAGE", 30, { "Kochen" }), "Zed-Forever") == true and held()["Forever-Klausi"], "fremder Forever-Klausi (MAGE) gespeichert")
+  -- S:-Angebot für Echo wird nicht angefordert (nur wenn Klasse nicht prüfbar -> Vornamen-Schlüssel eines eigenen Chars)
+  S.state.want, S.state.wantBy = {}, {}
+  inject(K, "GUILD", "Dingo Tx-Forever", "S:Forever-Dingo:" .. os.time() .. ":deadbeef")
+  inject(K, "GUILD", "Dingo Tx-Forever", "S:Forever-Klausi:" .. os.time() .. ":deadbeef")
+  check(S.state.wantBy["Forever-Klausi"] == nil, "S: Angebot Forever-Klausi wird nicht per G: angefordert")
+  check(S.state.wantBy["Forever-Dingo"] ~= nil, "S: anderes Angebot wird angefordert")
+  -- Anzeige und Zählung: MAGE-Klausi bleibt (nicht eigen), Echo-Fall getrennt prüfen
+  on(K, function()
+    local g = K.db.guild[S.GuildName()]
+    g["Forever-Klausi"] = { class = "WARRIOR", race = "Human", level = 42, guild = "", professions = { { name = "Schneiderei", skill = 10, max = 300 } },
+      rids = { Schneiderei = { 1 } }, stamp = os.time(), sum = "abcdef12", from = "Dingo Tx", got = os.time() }
+  end)
+  local function keys() local t = {} for _, e in ipairs(on(K, K.ns.GetAllChars)) do t[e.key] = e.source end return t end
+  local ks = keys()
+  check(ks["Forever-Klausi"] == nil and ks["Forever-Klausi Combat"] == "own" and ks["Forever-Klausi Heal"] == "guild", "GetAllChars blendet Echo aus")
+  check(S.GuildCount() == 1, "GuildCount ohne Echo: " .. S.GuildCount())
+  -- Start/Roster-Update entfernt gespeicherten Echo-Eintrag
+  check(held()["Forever-Klausi"] ~= nil, "Echo-Eintrag liegt vor dem Aufräumen in der DB")
+  check(on(K, S.PurgeEchoes) == 1 and held()["Forever-Klausi"] == nil, "PurgeEchoes entfernt gespeicherten Echo-Eintrag")
+  check(held()["Forever-Klausi Heal"] ~= nil, "Klausi Heal bleibt")
+  -- Statuszeile: eigene + Gilde, Singular/Plural
+  S.state.peers = { ["Dingo Tx"] = { heard = os.time() } }
+  S.state.lastExchange = os.time() - 90
+  local line = on(K, S.StatusLine)
+  check(line == "Sync: 1 Mitglied mit The Spike · 2 Chars · zuletzt vor 1 min", "Statuszeile 1 Mitglied/2 Chars: " .. tostring(line))
+  on(K, function() K.db.chars["Forever-Klausi Zweit"] = { class = "MAGE", level = 5, professions = {}, recipes = {}, updated = os.time() } end)
+  S.state.peers["Anna"] = { heard = os.time() }
+  line = on(K, S.StatusLine)
+  check(line:find("2 Mitglieder mit The Spike", 1, true) and line:find("3 Chars", 1, true), "Statuszeile Plural: " .. tostring(line))
+  on(K, function() K.db.chars["Forever-Klausi Zweit"] = nil K.db.guild[S.GuildName()]["Forever-Klausi Heal"] = nil end)
+  check(on(K, S.StatusLine):find("1 Char ", 1, true), "Statuszeile 1 Char")
+  S.state.lastExchange = nil
+  check(on(K, S.StatusLine):find("zuletzt", 1, true) == nil, "ohne Austausch kein 'zuletzt'")
   setRoster(saved)
 end
 

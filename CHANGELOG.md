@@ -1,5 +1,9 @@
 # Patchnotes
 
+## 0.5.5 (29.12.2026)
+- Behoben: Eigener Char erschien doppelt, wenn jemand eine alte Version hat.
+- Die Statuszeile zählt jetzt passend zur Tabelle.
+
 ## 0.5.4 (29.12.2026)
 - Neu: Ist ein Handwerker offline, bereitet The Spike einen Brief an ihn vor.
 - Am Briefkasten füllst du ihn per Knopf aus; abschicken musst du selbst.

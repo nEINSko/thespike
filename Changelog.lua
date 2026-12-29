@@ -4,6 +4,10 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.5.5", date = "29.12.2026", items = {
+    "Behoben: Eigener Char erschien doppelt, wenn jemand eine alte Version hat.",
+    "Die Statuszeile zählt jetzt passend zur Tabelle.",
+  } },
   { version = "0.5.4", date = "29.12.2026", items = {
     "Neu: Ist ein Handwerker offline, bereitet The Spike einen Brief an ihn vor.",
     "Am Briefkasten füllst du ihn per Knopf aus; abschicken musst du selbst.",
