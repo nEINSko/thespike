@@ -25,7 +25,7 @@ local FS, RS = "^", "~"
 local DAY = 86400
 local LIM = {
   chunkMsg = 240,          -- max. Länge einer D-Nachricht (Prefix + Tab zählen mit, Comm.MAX_LEN = 246)
-  maxChunks = 90, maxPayload = 16000,
+  maxChunks = 90, maxPayload = 16000, maxTransfer = 600,
   maxProfs = 8, maxRecipesProf = 800, maxRecipesTotal = 1500,
   maxOwnSets = 60,         -- eigene Chars, die geteilt werden
   maxSets = 1500,          -- gespeicherte fremde Sets je Gilde
@@ -40,7 +40,7 @@ local BCAP, BRATE = 40, 3     -- Rate-Limit je Absender: Burst 40, danach 3 Nach
 local st = {
   peers = {}, buckets = {}, partial = {}, pending = {}, want = {}, wantBy = {},
   lastReply = {}, served = {}, accepted = {}, own = {}, changed = {},
-  replaced = {}, deferred = {},
+  replaced = {}, deferred = {}, requeued = {},
 }
 Sync.state = st
 local stats = { recv = 0, accepted = 0, echo = 0, rejected = 0, sets = 0, stale = 0, badsum = 0, requests = 0, served = 0, chunks = 0 }
@@ -182,7 +182,7 @@ function Sync.UpdateRoster(request)
     local rq = rosterFn("C_GuildInfo.GuildRoster", "GuildRoster")
     if rq then pcall(rq) end
   end
-  if clock - roster.built < 10 and roster.at then return end
+  if roster.count > 0 and clock - roster.built < 10 and roster.at then return end -- leerer Aufbau zählt nicht als gebaut
   local num = rosterFn("GetNumGuildMembers", "C_GuildInfo.GetNumGuildMembers")
   local info = rosterFn("GetGuildRosterInfo", "C_GuildInfo.GetGuildRosterInfo")
   if not (num and info) then return end
@@ -919,18 +919,23 @@ local function onData(sender, channel, text)
   local s = short(sender)
   local pend = st.pending[owner]
   if not pend or pend.from ~= s then return reject("D unaufgefordert") end
-  pend.t = Comm.Now() -- laufender Transfer: Frist ab dem letzten Stück
+  local nowT = Comm.Now()
+  pend.first = pend.first or nowT
+  if nowT - pend.first > LIM.maxTransfer then
+    st.partial[s .. "\1" .. owner], st.pending[owner] = nil, nil
+    return reject("Transfer zu lang")
+  end
   local key = s .. "\1" .. owner
   local part = st.partial[key]
   if not part or part.stamp ~= stamp or part.sum ~= sum or part.n ~= n then
     local cnt = 0
     for _ in pairs(st.partial) do cnt = cnt + 1 end
     if cnt >= 60 then return reject("zu viele Teiltransfers") end
-    part = { stamp = stamp, sum = sum, n = n, parts = {}, got = 0, bytes = 0 }
+    part = { stamp = stamp, sum = sum, n = n, parts = {}, got = 0, bytes = 0, t = nowT }
     st.partial[key] = part
   end
-  part.t = Comm.Now()
   if not part.parts[i] then
+    pend.t, part.t = nowT, nowT -- Frist ab dem letzten NEUEN Stück; Wiederholungen verlängern nichts
     part.parts[i] = data
     part.got = part.got + 1
     part.bytes = part.bytes + #data
@@ -990,7 +995,19 @@ function Sync.PumpRequests()
       -- Die Frist zählt erst ab dem tatsächlichen Versand (onSent); bis dahin gilt die Anfrage als unversendet.
       local pend = { from = short(w.target), stamp = w.stamp, t = Comm.Now(), unsent = true }
       local function sent() if st.pending[w.owner] == pend then pend.unsent, pend.t = nil, Comm.Now() end end
-      local function dropped() if st.pending[w.owner] == pend then st.pending[w.owner] = nil end end
+      local function dropped()
+        if st.pending[w.owner] ~= pend then return end
+        st.pending[w.owner] = nil
+        -- Ein verworfenes G wird je Besitzer/Stempel höchstens einmal neu vorgemerkt.
+        local key = w.owner .. "\1" .. w.stamp
+        if Sync.Enabled() and not st.requeued[key] and not st.wantBy[w.owner] and #st.want < LIM.maxWant
+          and needed(w.owner, w.stamp, w.sum) then
+          st.requeued[key] = Comm.Now()
+          local nw = { owner = w.owner, stamp = w.stamp, sum = w.sum, target = w.target }
+          st.want[#st.want + 1] = nw
+          st.wantBy[w.owner] = nw
+        end
+      end
       if Comm.Send("WHISPER", w.target, "G:" .. w.owner, "NORMAL", sent, dropped) then
         st.pending[w.owner] = pend
         stats.requests = stats.requests + 1
@@ -1015,6 +1032,10 @@ local function purge()
       table.remove(st.deferred, i)
       reject("Whisper von Nichtmitglied")
     end
+  end
+  if #st.deferred > 0 then Sync.UpdateRoster(false) end -- Roster nachsehen, ohne auf ein Ereignis zu warten
+  for k, t in pairs(st.requeued) do
+    if clock - t > 600 then st.requeued[k] = nil end
   end
   for s, b in pairs(st.buckets) do
     if clock - b.at > 600 then st.buckets[s] = nil end
@@ -1083,7 +1104,7 @@ function Sync.SetEnabled(on)
   if on then
     Sync.Start()
   else
-    st.want, st.wantBy, st.pending, st.partial, st.deferred = {}, {}, {}, {}, {}
+    st.want, st.wantBy, st.pending, st.partial, st.deferred, st.requeued = {}, {}, {}, {}, {}, {}
     Comm.Clear() -- nichts mehr senden: auch die wartende Queue leeren
   end
   ns.Log("INFO", "Sync " .. (on and "eingeschaltet" or "ausgeschaltet"))

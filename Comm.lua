@@ -229,14 +229,18 @@ function Comm.Locked()
   return res == true
 end
 
--- Entfernt veraltete G-/D-Nachrichten (älter als maxAge Sekunden) aus der Queue und meldet sie über onDrop.
-local function dropStale(maxAge)
+-- Entfernt veraltete Nachrichten aus der Queue und meldet sie über onDrop: G nach Alter (länger als maxAge
+-- Sekunden eingereiht), D nur nach der Dauer der Sperre (lockLen), die sie abgewartet haben; Wartezeit
+-- wegen voller Queue allein macht ein D nicht ungültig.
+local function dropStale(maxAge, lockLen)
   for _, p in ipairs(PRIOS) do
     local q, i = queues[p], 1
     while i <= #q do
       local m = q[i]
       local k = m.text:sub(1, 2)
-      if (k == "G:" or k == "D:") and clock - (m.at or clock) > maxAge then
+      local age = clock - (m.at or clock)
+      local stale = (k == "G:" and age > maxAge) or (k == "D:" and math.min(age, lockLen or 0) > maxAge)
+      if stale then
         table.remove(q, i)
         stats.dropped = stats.dropped + 1
         if m.onDrop then pcall(m.onDrop) end
@@ -252,13 +256,14 @@ function Comm.Clear()
   for _, p in ipairs(PRIOS) do queues[p] = {} end
 end
 
-local wasLocked = false
+local wasLocked, lockStart = false, 0
 function Comm.Pump()
   local locked = Comm.Locked()
   if locked ~= wasLocked then
     wasLocked = locked
+    if locked then lockStart = clock end
     if ns.Log then ns.Log("INFO", locked and "Chat gesperrt: Senden pausiert" or "Chat frei: Senden läuft weiter") end
-    if not locked then dropStale(Comm.STALE_AFTER) end
+    if not locked then dropStale(Comm.STALE_AFTER, clock - lockStart) end
   end
   if locked then
     if Comm.QueueLength() > 0 then stats.paused = stats.paused + 1 end -- Ticks mit wartender Queue, keine Nachrichten

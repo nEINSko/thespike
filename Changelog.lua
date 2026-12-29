@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.8.7", date = "29.12.2026", items = {
+    "Behoben: Antworten von Mitgliedern kurz nach dem Login gingen manchmal verloren.",
+  } },
   { version = "0.8.6", date = "29.12.2026", items = {
     "Behoben: Lange Abgleiche zwischen Mitgliedern brachen nach 90 Sekunden ab.",
     "Behoben: Zwei Chars mit ähnlichem Namen wurden manchmal vertauscht.",

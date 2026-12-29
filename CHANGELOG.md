@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.8.7 (29.12.2026)
+- Behoben: Antworten von Mitgliedern kurz nach dem Login gingen manchmal verloren.
+
 ## 0.8.6 (29.12.2026)
 - Behoben: Lange Abgleiche zwischen Mitgliedern brachen nach 90 Sekunden ab.
 - Behoben: Zwei Chars mit ähnlichem Namen wurden manchmal vertauscht.

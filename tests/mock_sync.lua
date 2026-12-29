@@ -617,6 +617,155 @@ do
     for i = #ROSTER, 1, -1 do ROSTER[i] = nil end
     for i, v in ipairs(saved) do ROSTER[i] = v end
   end
+
+  -- ------------------------------------------------------------ v0.8.7
+  local function directs(c, pfx, from) local n = 0 for i = (from or 0) + 1, #c.direct do if c.direct[i].text:sub(1, #pfx) == pfx then n = n + 1 end end return n end
+  local function withRoster(list, fn)
+    local saved = {}
+    for i, v in ipairs(ROSTER) do saved[i] = v end
+    for i = #ROSTER, 1, -1 do ROSTER[i] = nil end
+    for i, v in ipairs(list) do ROSTER[i] = v end
+    fn(saved)
+    for i = #ROSTER, 1, -1 do ROSTER[i] = nil end
+    for i, v in ipairs(saved) do ROSTER[i] = v end
+  end
+
+  -- 1) leerer Roster-Aufbau drosselt den nächsten nicht
+  for _, how in ipairs({ "Ereignis", "Aufräumtick" }) do
+    withRoster({}, function(saved)
+      local c = mkc("TransR" .. how, true)
+      check(c.ns.Sync.roster.count == 0, "0.8.7(1 " .. how .. "): Roster leer")
+      inject(c, "WHISPER", "Muqq-Forever", "H:1:0.4.0")
+      check(#c.ns.Sync.state.deferred == 1, "0.8.7(1 " .. how .. "): Whisper zurückgestellt")
+      for i, v in ipairs(saved) do ROSTER[i] = v end
+      ROSTER[#ROSTER + 1] = "Muqq"
+      if how == "Ereignis" then
+        tk(c, 1, 3)
+        on(c, c.ns.Sync.UpdateRoster, false)
+      else
+        tk(c, 3, 1)
+      end
+      check(c.ns.Sync.roster.count > 0 and c.ns.Sync.state.peers.Muqq ~= nil and #c.ns.Sync.state.deferred == 0,
+        "0.8.7(1 " .. how .. "): nach 3 s mit Namen angenommen, ohne 11-s-Wartezeit")
+      check(not c.ns.Sync.rejects["Whisper von Nichtmitglied"], "0.8.7(1 " .. how .. "): nicht verworfen")
+      -- gefülltes Roster drosselt weiterhin
+      local b = c.ns.Sync.roster.built
+      tk(c, 1, 2)
+      on(c, c.ns.Sync.UpdateRoster, false)
+      check(c.ns.Sync.roster.built == b, "0.8.7(1 " .. how .. "): gefülltes Roster wird weiter höchstens alle 10 s gebaut")
+    end)
+  end
+
+  -- 6c) volle Rückstellliste (20): der 21. wird verworfen, die 20 davor bleiben und werden angenommen
+  withRoster({}, function(saved)
+    local c = mkc("TransR20", true)
+    local names = {}
+    for i = 1, 21 do names[i] = string.format("Mem%02d", i) end
+    for i = 1, 21 do inject(c, "WHISPER", names[i] .. "-Forever", "H:1:0.4.0") end
+    local d = c.ns.Sync.state.deferred
+    check(#d == 20 and d[1].sender == "Mem01-Forever" and d[20].sender == "Mem20-Forever", "0.8.7(6c): Liste hält die ersten 20")
+    check(c.ns.Sync.rejects["Whisper von Nichtmitglied"] == 1, "0.8.7(6c): der 21. wird verworfen (1 Zähler)")
+    for i = 1, 20 do ROSTER[i] = names[i] end
+    tk(c, 2, 1)
+    local n = 0 for i = 1, 20 do if c.ns.Sync.state.peers[names[i]] then n = n + 1 end end
+    check(n == 20 and c.ns.Sync.state.peers[names[21]] == nil and #c.ns.Sync.state.deferred == 0, "0.8.7(6c): 20 angenommen, Nr. 21 nicht (" .. n .. ")")
+  end)
+
+  -- 2/6a) D wartet wegen voller Queue >90 s, Sperre nur kurz: D bleibt
+  do
+    local c = mkc("TransD1", true)
+    c.noctl = true
+    tk(c, 1, 12)
+    local D0 = #c.direct
+    on(c, function()
+      for i = 1, 200 do c.ns.Comm.Send("WHISPER", "Anna-Forever", "D:Forever-Dora:1:00000000:" .. i .. "/200:x", "BULK") end
+    end)
+    tk(c, 1, 100)
+    local waiting = on(c, c.ns.Comm.QueueLength)
+    check(waiting > 50, "0.8.7(2): Queue wartet länger als 90 s (" .. waiting .. ")")
+    local dr0 = c.ns.Comm.stats.dropped
+    c.lock = true
+    tk(c, 1, 1)
+    c.lock = false
+    tk(c, 1, 1)
+    check(c.ns.Comm.stats.dropped == dr0 and on(c, c.ns.Comm.QueueLength) >= waiting - 10, "0.8.7(2): kurze Sperre verwirft wartende D nicht (verworfen " .. (c.ns.Comm.stats.dropped - dr0) .. ")")
+    -- lange Sperre (>90 s) verwirft D weiterhin
+    c.lock = true
+    tk(c, 3, 50)
+    c.lock = false
+    tk(c, 1, 1)
+    check(on(c, c.ns.Comm.QueueLength) == 0 and c.ns.Comm.stats.dropped > dr0, "0.8.7(2): nach Sperre über 90 s werden D verworfen")
+  end
+
+  -- 2/6d) G über PumpRequests: onSent setzt die Frist, onDrop merkt den Wunsch einmalig neu vor
+  do
+    local c = mkc("TransG1", true)
+    c.noctl = true
+    tk(c, 1, 12)
+    local D0 = #c.direct
+    inject(c, "GUILD", "Anna-Forever", "S:Forever-Dora:" .. stamp6 .. ":" .. sum6)
+    local S7 = c.ns.Sync
+    check(#S7.state.want == 1, "0.8.7(6d): Wunsch vorgemerkt")
+    on(c, S7.PumpRequests)
+    local pend = S7.state.pending["Forever-Dora"]
+    check(pend and pend.unsent == true, "0.8.7(6d): vor dem Versand unsent")
+    tk(c, 3, 1)
+    check(S7.state.pending["Forever-Dora"] == pend and pend.unsent == nil and directs(c, "G:Forever-Dora", D0) == 1, "0.8.7(6d): onSent gelaufen, G gesendet")
+    -- zweiter Besitzer: G wartet in der Queue, Sperre >90 s -> verworfen -> einmal neu vorgemerkt
+    inject(c, "GUILD", "Anna-Forever", "S:Forever-Emma:" .. stamp6 .. ":" .. sum6)
+    c.lock = false
+    on(c, S7.PumpRequests)
+    local pe = S7.state.pending["Forever-Emma"]
+    check(pe ~= nil, "0.8.7(2): zweite Anfrage eingereiht")
+    c.lock = true
+    tk(c, 1, 100)
+    local g0 = directs(c, "G:Forever-Emma")
+    c.lock = false
+    tk(c, 1, 0.1)
+    check(S7.state.pending["Forever-Emma"] ~= pe, "0.8.7(2): verworfenes G räumt die Anfrage")
+    check((S7.state.requeued or {})["Forever-Emma\1" .. stamp6] ~= nil, "0.8.7(2): Wiederholungsversuch vermerkt")
+    on(c, S7.PumpRequests)
+    local pe2 = S7.state.pending["Forever-Emma"]
+    check(pe2 ~= nil and pe2 ~= pe, "0.8.7(2): Wunsch einmal neu gestellt")
+    c.lock = true
+    tk(c, 1, 100)
+    c.lock = false
+    tk(c, 1, 0.1)
+    check(S7.state.pending["Forever-Emma"] == nil and S7.state.wantBy["Forever-Emma"] == nil and #S7.state.want == 0, "0.8.7(2): zweites Verwerfen: kein weiterer Versuch")
+  end
+
+  -- 6b) neuerer Stempel trotz st.replaced kommt durch, gleicher/älterer nicht
+  do
+    local c = mkc("TransRp", true)
+    tk(c, 1, 12)
+    local S7 = c.ns.Sync
+    S7.state.replaced["Forever-Dora"] = stamp6 - 100
+    inject(c, "GUILD", "Anna-Forever", "S:Forever-Dora:" .. (stamp6 - 100) .. ":" .. sum6)
+    check(S7.state.wantBy["Forever-Dora"] == nil, "0.8.7(6b): gleicher Stempel wie ersetzt wird nicht angefordert")
+    inject(c, "GUILD", "Anna-Forever", "S:Forever-Dora:" .. stamp6 .. ":" .. sum6)
+    check(S7.state.wantBy["Forever-Dora"] ~= nil and S7.state.wantBy["Forever-Dora"].stamp == stamp6, "0.8.7(6b): neuerer Stempel kommt trotz replaced durch")
+  end
+
+  -- 5) doppelte Stücke verlängern die Frist nicht; Gesamtdauer je Transfer begrenzt
+  do
+    local c = mkc("TransDup", true)
+    local cs7 = chunks("Forever-Dora", stamp6, sum6, pl6, 60)
+    on(c, function() c.ns.Sync.state.pending["Forever-Dora"] = { from = "Anna", stamp = stamp6, t = c.ns.Comm.Now() } end)
+    inject(c, "WHISPER", "Anna-Forever", cs7[1])
+    tk(c, 1, 50)
+    inject(c, "WHISPER", "Anna-Forever", cs7[1])
+    tk(c, 1, 50)
+    check(c.ns.Sync.state.pending["Forever-Dora"] == nil, "0.8.7(5): doppeltes Stück verlängert die Frist nicht (Anfrage nach 100 s frei)")
+    local small = chunks("Forever-Emma", stamp6, sum6, pl6, 10)
+    check(#small > 9 and #small <= 90, "0.8.7(5): genug kleine Stücke (" .. #small .. ")")
+    on(c, function() c.ns.Sync.state.pending["Forever-Emma"] = { from = "Anna", stamp = stamp6, t = c.ns.Comm.Now() } end)
+    for i = 1, 9 do
+      inject(c, "WHISPER", "Anna-Forever", small[i])
+      tk(c, 1, 80)
+    end
+    inject(c, "WHISPER", "Anna-Forever", small[10])
+    check(c.ns.Sync.state.pending["Forever-Emma"] == nil and c.ns.Sync.rejects["Transfer zu lang"] == 1, "0.8.7(5): Transfer über 10 Minuten wird abgebrochen")
+  end
 end
 
 -- ---------------------------------------------------------------- v0.5.3: voller Charname, Online-Status
