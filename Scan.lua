@@ -747,6 +747,7 @@ function ns.ScanTradeSkill(trigger)
   local source = "C_TradeSkillUI"
   if recipes and all and (nAll or 0) > 0 then
     if ns.LinkProbe then pcall(ns.LinkProbe, profName, all, nAll) end
+    if ns.ReagentProbe then pcall(ns.ReagentProbe, profName, all, nAll) end
     local okc, errc = pcall(ns.CatalogScan, profName, all, count, sig)
     if not okc then ns.Log("ERROR", "Katalog-Scan: " .. tostring(errc)) end
   end

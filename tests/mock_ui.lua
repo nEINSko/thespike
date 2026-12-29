@@ -166,7 +166,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 18, "TOC hat 17 Lua-Dateien, hat " .. #toc)
+check(#toc == 19, "TOC hat 19 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -1478,6 +1478,131 @@ do
   check(#pe.tiles == 0, "leere DB: keine Kacheln")
   pe.ShowProf("Unbekannt")
   check(pe.crafterEmpty:IsShown() and pe.recipeEmpty:IsShown(), "leere Berufsansicht: Leersätze")
+end
+
+-- ================= v0.7.1: Zutaten-Messung =================
+do
+  installBlizzFuncs() installXML(nil)
+  local T7, N7 = {}, 0
+  C_Timer = { After = function(d, fn) T7[#T7 + 1] = { at = N7 + d, fn = fn } end }
+  local function adv(dt)
+    N7 = N7 + dt
+    local again = true
+    while again do
+      again = false
+      for i, t in ipairs(T7) do if t.at <= N7 then table.remove(T7, i) t.fn() again = true break end end
+    end
+  end
+  local INFO, IDS = {}, {}
+  for i = 1, 20 do
+    local id = 100 + i
+    IDS[#IDS + 1] = id
+    INFO[id] = { name = "Rez" .. i, learned = (i % 2 == 0), sourceType = 1, categoryID = 5 }
+  end
+  INFO[102].itemID = 555 -- Ergebnis-Item-Feld
+  GetProfessions = function() return 1 end
+  GetProfessionInfo = function() return "Schneiderei", 136249, 100, 300 end
+  local calls = 0
+  local function base()
+    C_TradeSkillUI = {
+      GetAllRecipeIDs = function() return IDS end,
+      GetRecipeInfo = function(id) return INFO[id] end,
+      GetBaseProfessionInfo = function() return { professionName = "Schneiderei" } end,
+      IsTradeSkillLinked = function() return false end, IsTradeSkillGuild = function() return false end,
+    }
+  end
+  local function run()
+    local n = fresh()
+    n.frame._scripts.OnEvent(n.frame, "PLAYER_ENTERING_WORLD")
+    n.frame._scripts.OnEvent(n.frame, "TRADE_SKILL_SHOW") adv(0.3)
+    return n
+  end
+  local function sumLine(rep) return rep:match("Zutaten%-API:[^\n]*") end
+
+  -- 1) Fake mit Schematic (2 Zutaten)
+  base()
+  C_TradeSkillUI.GetRecipeSchematic = function(id)
+    calls = calls + 1
+    return { reagentSlotSchematics = { { itemID = 2000, quantityRequired = 4 }, { itemID = 2001, quantityRequired = 1 } }, recipeID = id }
+  end
+  C_TradeSkillUI.GetRecipeItemLink = function(id) return "|cffffffff|Hitem:777|h[Ergebnis]|h|r" end
+  C_Item = { GetItemInfo = function(id) if id == 2000 then return "Leinenstoff" end end, GetItemCount = function(id) return 7 end }
+  CHAT = {}
+  local n1 = run()
+  local rep = n1.BuildReport()
+  check(rep:find("== Zutaten (Messung) ==", 1, true), "Zutaten: Abschnitt im Debug-Log")
+  local s1 = sumLine(rep)
+  check(s1 and s1:find("Zutaten-API: ja; Quelle: C_TradeSkillUI.GetRecipeSchematic; Beispiel: Rez", 1, true) and s1:find("-> 2 Zutaten (Leinenstoff x4", 1, true), "Zutaten: Zusammenfassung ja: " .. tostring(s1))
+  check(rep:find("Besitz: C_Item.GetItemCount(2000) liefert Zahl: ja", 1, true), "Zutaten: Besitz-Zeile")
+  check(rep:find("Rezeptergebnis: 6 von 6", 1, true), "Zutaten: Rezeptergebnis-Zeile: " .. tostring(rep:match("Rezeptergebnis:[^\n]*")))
+  check(rep:find("GetRecipeSchematic=ja", 1, true) and rep:find("GetTradeSkillNumReagents=nein", 1, true), "Zutaten: Existenzzeilen")
+  local m = n1.DB().measure and n1.DB().measure.reagents
+  check(m and #m.lines <= 20 and #m.lines == 6, "Zutaten: gespeicherte Zeilen <= 20, ist " .. tostring(m and #m.lines))
+  check(calls == 6, "Zutaten: max. 3+3 Beispielrezepte (12 gesamt-Grenze), Aufrufe " .. calls)
+  local before = calls
+  n1.frame._scripts.OnEvent(n1.frame, "TRADE_SKILL_LIST_UPDATE") adv(0.5)
+  n1.frame._scripts.OnEvent(n1.frame, "TRADE_SKILL_SHOW") adv(0.5)
+  check(calls == before, "Zutaten: Messung nur einmal je Beruf/Sitzung")
+  check(#CHAT == 0, "Zutaten: ruhig, keine Chatzeilen, waren " .. #CHAT)
+  -- Anzeige bei geschlossenem Fenster (aus db.measure)
+  n1.frame._scripts.OnEvent(n1.frame, "TRADE_SKILL_CLOSE")
+  check(sumLine(n1.BuildReport()) == s1, "Zutaten: Anzeige auch bei geschlossenem Fenster")
+  CHAT = {} SlashCmdList.THESPIKE("debug")
+  check(table.concat(CHAT, "\n"):find("Zutaten-API: ja", 1, true), "Zutaten: /spike debug zeigt Zusammenfassung")
+  -- Messung nur bei offenem Fenster
+  local calls0 = calls
+  n1.frame._scripts.OnEvent(n1.frame, "TRADE_SKILL_CLOSE")
+  n1.ReagentProbe("Anderer", { { id = 101, info = INFO[101] } }, 1)
+  check(calls == calls0, "Zutaten: keine Abfrage bei geschlossenem Fenster")
+
+  -- 2) Fake ohne API (nur Classic-Namen)
+  base()
+  GetTradeSkillNumReagents = function() return 2 end
+  GetTradeSkillReagentInfo = function() return "X", 1, 1, 1 end
+  GetTradeSkillReagentItemLink = function() return "|Hitem:1|h[X]|h" end
+  C_Item = nil
+  local n2 = run()
+  local rep2 = n2.BuildReport()
+  check(sumLine(rep2) == "Zutaten-API: nein (Forever liefert keine Zutaten über C_TradeSkillUI)", "Zutaten: ohne API 'nein': " .. tostring(sumLine(rep2)))
+  check(rep2:find("GetTradeSkillNumReagents=ja", 1, true) and rep2:find("GetRecipeSchematic=nein", 1, true), "Zutaten: Classic-Namen nur Existenz")
+  GetTradeSkillNumReagents, GetTradeSkillReagentInfo, GetTradeSkillReagentItemLink = nil, nil, nil
+
+  -- 3) Fake mit pcall-Fehlern + secret
+  base()
+  C_TradeSkillUI.GetRecipeSchematic = function() error("Schematic kaputt " .. string.rep("x", 200)) end
+  C_TradeSkillUI.GetRecipeNumReagents = function() error("num kaputt") end
+  C_TradeSkillUI.GetRecipeItemLink = function() error("link kaputt") end
+  local n3 = run()
+  local rep3 = n3.BuildReport()
+  check(sumLine(rep3) == "Zutaten-API: nein (Forever liefert keine Zutaten über C_TradeSkillUI)", "Zutaten: pcall-Fehler = 'nein', kein Absturz")
+  check(rep3:find("Schematic: Fehler ", 1, true) and rep3:find("Schematic kaputt", 1, true), "Zutaten: Fehlertext statt Absturz")
+  local longest = 0
+  for l in rep3:gmatch("[^\n]+") do if l:find("Schematic: Fehler", 1, true) then local e = l:match("Schematic: Fehler (.-) / ") or l:match("Schematic: Fehler (.*)") longest = math.max(longest, #e) end end
+  check(longest > 0 and longest <= 82, "Zutaten: Fehlertext <= 80 Zeichen, ist " .. longest)
+
+  issecretvalue = function(v) return v == "GEHEIM" or (type(v) == "table" and v.secret == true) end
+  C_TradeSkillUI.GetRecipeSchematic = function() return { secret = true } end
+  C_TradeSkillUI.GetRecipeNumReagents = function() return "GEHEIM" end
+  C_TradeSkillUI.GetRecipeItemLink = function() return "GEHEIM" end
+  local n4 = run()
+  local rep4 = n4.BuildReport()
+  check(sumLine(rep4) ~= nil and not rep4:find("GEHEIM", 1, true), "Zutaten: secret-Werte werden nicht ausgegeben")
+  -- Teilweise: nur ein Rezept liefert Zutaten
+  issecretvalue = nil
+  C_TradeSkillUI.GetRecipeNumReagents = nil
+  C_TradeSkillUI.GetRecipeItemLink = nil
+  C_TradeSkillUI.GetRecipeSchematic = function(id) if id == 102 then return { reagentSlotSchematics = { { itemID = 9, quantityRequired = 2 } } } end return { reagentSlotSchematics = {} } end
+  local n5 = run()
+  local s5 = sumLine(n5.BuildReport())
+  check(s5 and s5:find("Zutaten-API: teilweise; Quelle: C_TradeSkillUI.GetRecipeSchematic", 1, true), "Zutaten: teilweise: " .. tostring(s5))
+
+  -- 4) leere DB / noch nicht gemessen
+  base() C_TradeSkillUI.GetRecipeSchematic = function() return {} end
+  local n6 = fresh()
+  n6.DB().measure = nil
+  local s6 = sumLine(n6.BuildReport())
+  check(s6 and s6:find("Zutaten-API:", 1, true), "Zutaten: leere DB hat Zusammenfassungszeile: " .. tostring(s6))
+  C_TradeSkillUI, GetProfessions, GetProfessionInfo = nil, nil, nil
 end
 
 print(string.format("%d Checks, %d Fehler", checks, fails))

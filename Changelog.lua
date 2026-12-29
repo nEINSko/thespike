@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.7.1", date = "29.12.2026", items = {
+    "Debug-Log zeigt jetzt mehr Messwerte für kommende Funktionen.",
+  } },
   { version = "0.7.0", date = "29.12.2026", items = {
     "Neu: Berufe als Kacheln, ein Klick zeigt Handwerker und Rezepte.",
     "Neu: In der Berufsansicht Suche, „Nur online“ und „Nur Lücken“.",

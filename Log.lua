@@ -269,6 +269,11 @@ function ns.BuildReport()
     add("Katalog: " .. ns.CatalogCount() .. "/" .. tostring(ns.CATALOG_MAX) .. " Rezepte (nur lokal)")
   end)
 
+  section(ns.L.REAG_SECTION, function()
+    if not ns.ReagentLines then add("Messmodul nicht geladen.") return end
+    for _, line in ipairs(ns.ReagentLines()) do add(S(line)) end
+  end)
+
   section("Sync", function()
     if not Sync then add("Sync-Modul nicht geladen.") return end
     for _, line in ipairs(Sync.DebugLines()) do add(S(line)) end

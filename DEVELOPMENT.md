@@ -1,6 +1,8 @@
 # The Spike – Entwicklernotizen
 
-Stand: v0.7.0. Die Spieler-Anleitung steht in der [README.md](README.md).
+Stand: v0.7.1. Die Spieler-Anleitung steht in der [README.md](README.md).
+
+**v0.7.1 Messabschnitt Zutaten:** `Reagents.lua` (nur Messung, keine UI, keine Chatzeilen). `ns.ReagentProbe` wird aus `ns.ScanTradeSkill` aufgerufen, nur bei offenem Berufsfenster, je Beruf einmal pro Sitzung (`done[prof]`), max. 3 gelernte + 3 ungelernte Rezepte (kleinste recipeIDs), insgesamt max. 12. Geprüft per pcall/Existenzcheck: GetRecipeSchematic, GetRecipeReagentInfo, GetRecipeNumReagents, GetRecipeReagentItemLink, GetRecipeItemLink, GetRecipeResultItem, Item-/Besitz-APIs. Ergebnis in `db.measure.reagents` (`profs` = Zähler, `lines` = max. 20 Zeilen) und im Debug-Log unter „Zutaten (Messung)“ (auch `/spike debug`). Erste Zeile = Entscheidungsgrundlage („Zutaten-API: ja/teilweise/nein; Quelle; Beispiel“). Ergebnis-Item und Besitz (GetItemCount) je eine Zeile. Zutaten-Feature selbst ist NICHT gebaut; erst nach Auswertung des Logs aus dem Spiel.
 
 **v0.7.0 Berufe-Tab:** `UI/Profs.lua` (aus `Panels.lua` herausgelöst). Übersicht = eigene Kacheln (Buttons ohne Vorlage, Spalten aus Breite, min. 2, Mausrad-Offset), Berufsansicht = zwei `env.NewList`-Listen (Handwerker, Rezepte) + Detailbereich/Anfrage-Knöpfe aus `UI.AttachRecipeExtras`. Kategorien nur, wenn `db.catNames` und Katalog-`cat` vorhanden (lokal, nicht gesynct). Rezept-Icon nur über `C_TradeSkillUI.GetRecipeInfo` (pcall). Berufs-Icon aus `professions[i].icon`, sonst Initialbuchstabe. `tab.list` gibt es im Berufe-Tab nicht mehr (`entries`, `crafterList`, `recipeList`).
 

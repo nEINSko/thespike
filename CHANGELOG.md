@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.7.1 (29.12.2026)
+- Debug-Log zeigt jetzt mehr Messwerte für kommende Funktionen.
+
 ## 0.7.0 (29.12.2026)
 - Neu: Berufe als Kacheln, ein Klick zeigt Handwerker und Rezepte.
 - Neu: In der Berufsansicht Suche, „Nur online“ und „Nur Lücken“.

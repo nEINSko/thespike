@@ -197,6 +197,12 @@ ns.Commands.debug = function()
   P("Fensterstil: aktiv " .. tostring(ns.ActiveStyle()) .. ", gewählt " .. tostring(ns.GetStyle())
     .. " | Blizzard-Bau: " .. (ns.blizzFailed and ("|cffff4444gescheitert:|r " .. tostring(ns.blizzError)) or "ok/nicht versucht"))
 
+  -- Zutaten-Messung (v0.7.1)
+  if ns.ReagentLines then
+    P("|cffffd100" .. ns.L.REAG_SECTION .. "|r")
+    for _, line in ipairs(ns.ReagentLines()) do P(line) end
+  end
+
   -- Gildensync
   if ns.Sync then
     for _, line in ipairs(ns.Sync.DebugLines()) do P(line) end
