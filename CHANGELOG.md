@@ -1,5 +1,10 @@
 # Patchnotes
 
+## 0.8.0 (29.12.2026)
+- Neu: Das Addon sagt dir jetzt im Spiel, wenn es eine neue Version gibt.
+- Der Hinweis kommt nur, wenn ein Gildenmitglied die neuere Version hat.
+- Chat-Hinweis lässt sich in den Einstellungen abschalten.
+
 ## 0.7.1 (29.12.2026)
 - Debug-Log zeigt jetzt mehr Messwerte für kommende Funktionen.
 

@@ -424,6 +424,11 @@ local function Build()
   end
   ns.UI.AttachSettings(f, host, { Select = function(key) SelectTab(key) end })
   f.gear:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 12)
+  -- Update-Banner: freier Streifen zwischen Inhalt und Fußzeile
+  ns.UI.AttachUpdateBanner(f, { setPoints = function(b)
+    b:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 40)
+    b:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 40)
+  end })
 
   -- ESC schließt
   if UISpecialFrames then

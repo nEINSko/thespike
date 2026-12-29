@@ -823,6 +823,7 @@ local function onHello(sender, channel, text)
   if not p then return reject("zu viele Peers") end
   p.proto, p.ver = proto, v
   if channel == "GUILD" then p.viaGuild = true end
+  if ns.Update and ns.Update.Seen then pcall(ns.Update.Seen, sender, v) end -- Update-Hinweis (nur Version, geprüft)
   if f[4] == "r" or channel ~= "GUILD" or proto ~= PROTO then return end
   local s, clock = short(sender), Comm.Now()
   if st.lastReply[s] and clock - st.lastReply[s] < HELLO_COOLDOWN then return end
@@ -1100,6 +1101,7 @@ function Sync.DebugLines()
   lines[#lines + 1] = "Gesendet: " .. Comm.stats.sent .. " (CTL " .. Comm.stats.viaCTL .. ", direkt " .. Comm.stats.viaDirect
     .. ", verworfen " .. Comm.stats.dropped .. ", Wiederholungen " .. Comm.stats.retried .. ") | Empfangen: " .. stats.recv
     .. " | Sets gespeichert: " .. stats.sets .. " | Eigenes Echo: " .. stats.echo .. " | verworfen: " .. stats.rejected
+  if ns.Update then lines[#lines + 1] = ns.Update.Line() end
   local gt = guildTable(false)
   local owners = {}
   for owner, e in pairs(gt or {}) do if type(e) == "table" then owners[#owners + 1] = owner end end

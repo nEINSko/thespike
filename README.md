@@ -9,6 +9,7 @@ Gilden-Addon für WoW Forever: Sieh, welche Chars, Berufe und Rezepte deine Gild
 - Anfragen per Flüstern vorbereiten, bei Offline-Spielern auch per Post (ab Version 0.5.4).
 - Lücken: Rezepte, die in deiner Gilde niemand (oder nur eine Person) kann.
 - Patchnotes direkt im Spiel.
+- Update-Hinweis (ab Version 0.8.0): Hat ein Gildenmitglied eine neuere Version, zeigt The Spike ein Banner im Fenster, einen roten Punkt am Minimap-Button und einmal pro Sitzung eine Zeile im Chat (abschaltbar im Zahnrad).
 - Ruhiger Modus: The Spike meldet sich nicht von allein im Chat. Es antwortet nur, wenn du einen Befehl eingibst.
 
 ## Installation
@@ -68,6 +69,9 @@ Ihr braucht beide The Spike, mindestens Version 0.5.1, und müsst beide einmal o
 
 **Meine Rezepte sind leer.**
 Öffne einmal jeden deiner Berufe im Spiel.
+
+**Woher weiß The Spike, dass es eine neue Version gibt?**
+Ein Addon kann im Internet nichts nachschauen, auch nicht auf GitHub. The Spike merkt es nur, wenn ein Gildenmitglied mit der neueren Version online war. Dann erscheint das Banner „Neue Version … verfügbar. Update über WowUp.“ Ist niemand mit der neuen Version online, kommt kein Hinweis. Das Banner verschwindet mit „Verstanden“. Die Chatzeile (eine pro Version und Sitzung) schaltest du im Zahnrad unter „Update-Hinweis im Chat“ aus.
 
 **Wie melde ich einen Fehler?**
 Klicke im Fenster auf „Debug-Log“ und drücke Strg+C. Füge den Text mit Strg+V im Gildenchat oder hier auf GitHub unter „Issues“ ein.

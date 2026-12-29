@@ -4,7 +4,7 @@
 ## Notes-deDE: Gilden-Addon: Chars, Berufe und Rezepte deiner Gilde. Wer kann was herstellen?
 ## X-License: All Rights Reserved
 ## Author: Klausi Combat
-## Version: 0.7.1
+## Version: 0.8.0
 ## SavedVariables: TheSpikeDB
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 
@@ -18,12 +18,14 @@ Comm.lua
 Sync.lua
 Changelog.lua
 Patchnotes.lua
+Update.lua
 UI\Common.lua
 UI\Panels.lua
 UI\Profs.lua
 UI\MainWindow.lua
 UI\BlizzWindow.lua
 UI\Window.lua
+UI\UpdateBanner.lua
 UI\Minimap.lua
 UI\LogWindow.lua
 UI\Slash.lua

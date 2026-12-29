@@ -341,6 +341,16 @@ local function Build()
   f.activeKey = f.activeKey or "chars"
   UI.AttachSettings(f, content, { Select = function(key) SelectTab(key) end })
   f.gear:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 8)
+  -- Update-Banner über der Fußzeile; der Inhalt rückt bei sichtbarem Banner nach oben
+  UI.AttachUpdateBanner(f, {
+    setPoints = function(b)
+      b:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 6, 6 + FOOT_H)
+      b:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -6, 6 + FOOT_H)
+    end,
+    onToggle = function(shown, h)
+      content:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -6, 6 + FOOT_H + (shown and h or 0))
+    end,
+  })
   for i, def in ipairs(TAB_DEFS) do
     local panel = CreateFrame("Frame", nil, content)
     panel:SetAllPoints(content)

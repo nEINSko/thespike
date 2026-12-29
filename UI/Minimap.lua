@@ -27,6 +27,12 @@ local function OnDragUpdate()
   UpdatePosition()
 end
 
+function ns.UpdateMinimapDot()
+  if button and button.updateDot then
+    button.updateDot:SetShown(ns.Update and ns.Update.Pending() or false)
+  end
+end
+
 local function Create()
   if button or not Minimap then return end
   local b = CreateFrame("Button", "TheSpikeMinimapButton", Minimap)
@@ -74,12 +80,26 @@ local function Create()
     GameTooltip:AddLine(L.TIP_MINIMAP_1, 1, 1, 1)
     GameTooltip:AddLine(L.TIP_MINIMAP_2, 0.7, 0.7, 0.7)
     GameTooltip:AddLine(L.TIP_MINIMAP_3, 0.7, 0.7, 0.7)
+    if ns.Update and ns.Update.Pending() then
+      GameTooltip:AddLine(string.format(L.UPD_TIP, ns.Update.Highest()), 1, 0.82, 0)
+      GameTooltip:AddLine(L.UPD_TIP_2, 0.7, 0.7, 0.7, true)
+    end
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
+  -- Update-Punkt (klein, rot) oben rechts am Button
+  local dot = b:CreateTexture(nil, "OVERLAY", nil, 7)
+  dot:SetSize(9, 9)
+  dot:SetPoint("TOPRIGHT", b, "TOPRIGHT", -2, -2)
+  dot:SetTexture("Interface\\Buttons\\WHITE8X8")
+  if dot.SetVertexColor then dot:SetVertexColor(1, 0.19, 0.19, 1) end
+  dot:Hide()
+  b.updateDot = dot
+
   button = b
   UpdatePosition()
+  ns.UpdateMinimapDot()
   if ns.Settings().minimap.hide then b:Hide() else b:Show() end
 end
 

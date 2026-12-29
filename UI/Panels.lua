@@ -524,6 +524,9 @@ function UI.BuildSettings(parent)
   v.patchnotes = Check(c2, L.SET_PATCHNOTES, L.SET_PATCHNOTES_HINT, function(on)
     ns.Settings().patchnotesOnUpdate = on and true or false
   end)
+  v.updateChat = Check(c2, L.SET_UPDCHAT, L.SET_UPDCHAT_HINT, function(on)
+    if ns.Update then ns.Update.SetChat(on) end
+  end)
 
   -- Hilfe
   local c3 = Card(L.SET_HELP, c2)
@@ -557,6 +560,7 @@ function UI.BuildSettings(parent)
     v.quiet:SetChecked(ns.Quiet())
     v.minimap:SetChecked(not ns.Settings().minimap.hide)
     v.patchnotes:SetChecked(ns.ShowPatchnotesOnUpdate())
+    v.updateChat:SetChecked(ns.Update and ns.Update.ChatEnabled() or false)
     local pct = math.floor(ns.GetScale() * 100 + 0.5)
     sl:SetValue(pct)
     v.scaleText:SetText(pct .. " %")

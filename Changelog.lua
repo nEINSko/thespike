@@ -4,6 +4,11 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.8.0", date = "29.12.2026", items = {
+    "Neu: Das Addon sagt dir jetzt im Spiel, wenn es eine neue Version gibt.",
+    "Der Hinweis kommt nur, wenn ein Gildenmitglied die neuere Version hat.",
+    "Chat-Hinweis lässt sich in den Einstellungen abschalten.",
+  } },
   { version = "0.7.1", date = "29.12.2026", items = {
     "Debug-Log zeigt jetzt mehr Messwerte für kommende Funktionen.",
   } },

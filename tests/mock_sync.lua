@@ -565,6 +565,130 @@ do
   setRoster(saved)
 end
 
+-- ---------------------------------------------------------------- Update-Hinweis (v0.8.0)
+-- Eigene Version im Mock: 0.4.0. Hello kommt über GUILD von Gildenmitgliedern.
+do
+  local U = newClient("Uwe", { isolated = true })
+  fireEv(U, "PLAYER_ENTERING_WORLD")
+  local function updChat() local n = 0 for _, m in ipairs(CHAT) do if m:find("Neue Version", 1, true) then n = n + 1 end end return n end
+  local function hello(sender, ver) inject(U, "GUILD", sender .. "-Forever", "H:1:" .. ver) end
+  local function rec() return U.db.update end
+  local UP = U.ns.Update
+  check(UP ~= nil, "Update-Modul geladen")
+
+  -- Versionsvergleich
+  check(on(U, UP.Compare, "0.10.0", "0.9.0") == 1, "0.10.0 ist neuer als 0.9.0")
+  check(on(U, UP.Compare, "0.9.0", "0.10.0") == -1, "0.9.0 ist älter als 0.10.0")
+  check(on(U, UP.Compare, "v1.0.0", "1.0.0") == 0, "v-Präfix wird ignoriert")
+  check(on(U, UP.Compare, "0.8.0-beta", "0.8.0") == 0, "Zusatz wird ignoriert")
+  check(on(U, UP.Compare, "1.2.3", "1.2.4") == -1 and on(U, UP.Compare, "2.0.0", "1.99.99") == 1, "Teile numerisch")
+  for _, bad in ipairs({ "", "abc", "1.2", "1..2", "1.2.x", "100.0.0", "0.8.0;os", "0.8.0 evil", "99999.0.0", "0.8.0|cffff0000" }) do
+    check(on(U, UP.Compare, bad, "0.4.0") == nil, "ungültige Version verworfen: " .. bad)
+  end
+
+  -- gleiche / niedrigere / ungültige Version: nichts passiert, kein Chat
+  CHAT = {}
+  hello("Anna", "0.4.0") hello("Berta", "0.3.9") hello("Carl", "v0.4.0")
+  hello("Dora", "abc") hello("Emil", "100.0.0") hello("Fritz", "0.5") hello("Gerd", "0.9.0;x")
+  check(rec() == nil, "gleiche/niedrigere/ungültige Version wird nicht gemerkt")
+  check(updChat() == 0 and not on(U, UP.Pending), "kein Hinweis ohne neuere Version")
+
+  -- höhere Version: gemerkt, Banner an, genau eine Chatzeile
+  CHAT = {}
+  hello("Hans", "0.4.1")
+  check(rec() and rec().ver == "0.4.1" and rec().from == "Hans", "höhere Version gemerkt (von Hans)")
+  check(on(U, UP.Pending) == true, "Banner an bei neuerer Version")
+  check(updChat() == 1, "genau eine Chatzeile, ist " .. updChat())
+  local line for _, m in ipairs(CHAT) do if m:find("Neue Version", 1, true) then line = m end end
+  check(line and line:find("0.4.1", 1, true) and line:find("WowUp", 1, true), "Chatzeile nennt Version und WowUp")
+  hello("Hans", "0.4.1") hello("Ida", "0.4.1") fireEv(U, "PLAYER_ENTERING_WORLD")
+  check(updChat() == 1, "gleiche Version erneut / Login-Event: weiterhin nur eine Chatzeile, ist " .. updChat())
+
+  -- niedrigere Version überschreibt nicht; 0.10.0 schlägt 0.9.0
+  hello("Jan", "0.4.0") hello("Karl", "0.3.0")
+  check(rec().ver == "0.4.1", "niedrigere Meldung überschreibt nicht")
+  hello("Lena", "0.9.0")
+  check(rec().ver == "0.9.0" and rec().from == "Lena", "0.9.0 gemerkt")
+  hello("Max", "0.10.0")
+  check(rec().ver == "0.10.0", "0.10.0 schlägt 0.9.0")
+  hello("Nina", "0.9.5")
+  check(rec().ver == "0.10.0", "0.9.5 schlägt 0.10.0 nicht")
+  check(updChat() == 3, "je neuer Version eine Chatzeile (0.4.1, 0.9.0, 0.10.0), ist " .. updChat())
+
+  -- Nur echte Sync-Absender: Nichtmitglied per Whisper, falscher Kanal, eigener Name, Sync aus
+  inject(U, "WHISPER", "Fremder-Forever", "H:1:5.0.0")
+  inject(U, "SAY", "Anna-Forever", "H:1:5.0.0")
+  inject(U, "GUILD", "Uwe-Forever", "H:1:5.0.0")
+  check(rec().ver == "0.10.0", "Nichtmitglied/falscher Kanal/Selbst werden nicht übernommen")
+  on(U, U.ns.Sync.SetEnabled, false)
+  hello("Oskar", "7.0.0")
+  check(rec().ver == "0.10.0", "Sync aus: keine Übernahme")
+  on(U, U.ns.Sync.SetEnabled, true)
+  hello("Paul", "99.0.0")
+  check(rec().ver == "99.0.0", "Major 99 noch plausibel")
+  hello("Rolf", "100.0.0")
+  check(rec().ver == "99.0.0", "Major 100 unplausibel verworfen")
+
+  -- Verstanden: Banner aus bis zur nächsten noch neueren Version
+  on(U, UP.Dismiss)
+  check(on(U, UP.Pending) == false, "Verstanden blendet Banner aus")
+  hello("Sven", "98.0.0")
+  check(on(U, UP.Pending) == false and rec().ver == "99.0.0", "niedrigere Version: Banner bleibt aus")
+  hello("Tom", "99.1.0")
+  check(on(U, UP.Pending) == true and rec().ver == "99.1.0", "noch neuere Version: Banner wieder an")
+
+  -- Persistenz: neue Sitzung mit gespeicherter DB (Relog)
+  local saved = U.db
+  local U2 = newClient("Uwe", { isolated = true })
+  U2.db = saved
+  fireEv(U2, "ADDON_LOADED", "TheSpike")
+  CHAT = {}
+  fireEv(U2, "PLAYER_ENTERING_WORLD")
+  check(on(U2, U2.ns.Update.Highest) == "99.1.0", "Version überlebt Relog")
+  check(updChat() == 1, "nach Relog (neue Sitzung): eine Chatzeile, ist " .. updChat())
+  fireEv(U2, "PLAYER_ENTERING_WORLD")
+  check(updChat() == 1, "in derselben Sitzung nicht noch einmal")
+
+  -- Einstellung "Update-Hinweis im Chat" aus: keine Chatzeile, Banner bleibt
+  local U3 = newClient("Uwe", { isolated = true })
+  on(U3, function() U3.ns.Update.SetChat(false) end)
+  CHAT = {}
+  inject(U3, "GUILD", "Hans-Forever", "H:1:0.4.5")
+  fireEv(U3, "PLAYER_ENTERING_WORLD")
+  check(updChat() == 0, "Einstellung aus: keine Chatzeile")
+  check(on(U3, U3.ns.Update.Pending) == true, "Einstellung aus: Banner bleibt")
+
+  -- Eigene Version inzwischen gleich oder höher: gespeicherte Version wird verworfen
+  local U4 = newClient("Uwe", { isolated = true })
+  U4.db.update = { ver = "0.4.0", from = "Alt", at = 1700000000 }
+  on(U4, U4.ns.Update.Validate)
+  check(U4.db.update == nil, "gespeicherte Version == eigene: verworfen")
+  U4.db.update = { ver = "0.3.0", from = "Alt", at = 1700000000 }
+  fireEv(U4, "PLAYER_ENTERING_WORLD")
+  check(U4.db.update == nil, "gespeicherte Version < eigene: beim Start verworfen")
+  U4.db.update = { ver = "evil;code", from = "Alt" }
+  on(U4, U4.ns.Update.Validate)
+  check(U4.db.update == nil, "kaputter gespeicherter Wert verworfen")
+  U4.db.update = "kaputt"
+  check(on(U4, U4.ns.Update.Highest) == nil and U4.db.update == nil, "falscher Typ verworfen")
+
+  -- Debug-Zeile (DebugLines, Debug-Log, /spike debug)
+  check(table.concat(on(U, U.ns.Sync.DebugLines), "\n"):find("Update: eigene 0.4.0 | höchste gesehene 99.1.0 | von Tom", 1, true), "DebugLines: Update-Zeile")
+  check(on(U, U.ns.BuildReport):find("Update: eigene 0.4.0 / höchste gesehene 99.1.0 / von Tom", 1, true), "Debug-Log: Update-Zeile")
+  CHAT = {} on(U, U.slash, "debug")
+  check(table.concat(CHAT, "\n"):find("Update: eigene", 1, true), "/spike debug zeigt Update-Zeile")
+  local U5 = newClient("Uwe", { isolated = true })
+  check(table.concat(on(U5, U5.ns.Sync.DebugLines), "\n"):find("höchste gesehene keine", 1, true), "Debug: keine gesehene Version")
+
+  -- Sicherheitsgrenze: Absendername wird bereinigt, kein Code aus Nachrichten
+  inject(U, "GUILD", "Evil|cffff0000X-Forever", "H:1:99.2.0")
+  check(rec().ver == "99.2.0" and not rec().from:find("|", 1, true), "Absendername ohne Farbcodes gespeichert")
+  for _, rel in ipairs({ "Update.lua", "UI/UpdateBanner.lua" }) do
+    local f = assert(io.open(ROOT .. "/" .. rel, "rb")) local src = f:read("a") f:close()
+    check(not src:find("loadstring") and not src:find("[^%w_.]load%s*%(") and not src:find("RunScript") and not src:find("dofile"), rel .. ": kein loadstring/load/RunScript")
+  end
+end
+
 -- ---------------------------------------------------------------- Quelltext-Regeln
 for _, rel in ipairs({ "Sync.lua", "Comm.lua" }) do
   local f = assert(io.open(ROOT .. "/" .. rel, "rb")) local src = f:read("a") f:close()

@@ -166,7 +166,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 19, "TOC hat 19 Lua-Dateien, hat " .. #toc)
+check(#toc == 21, "TOC hat 21 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -286,7 +286,35 @@ do
   gw.gear._scripts.OnClick(gw.gear)
 end
 
--- Slash
+-- v0.8.0: Update-Banner, Minimap-Punkt, Einstellung (einfacher Stil)
+do
+  fire("PLAYER_ENTERING_WORLD")
+  local mb = TheSpikeMinimapButton
+  local gw = ns.GetWindow()
+  local ban = gw.updateBanner
+  check(ban ~= nil and not ban:IsShown(), "Banner anfangs aus")
+  check(not mb.updateDot:IsShown(), "Minimap-Punkt anfangs aus")
+  ns.Update.Seen("Hans-Forever", "0.3.1")
+  check(ban:IsShown() and ban.text:GetText():find("0.3.1", 1, true) and ban.text:GetText():find("WowUp", 1, true), "Banner zeigt Version + WowUp")
+  check(mb.updateDot:IsShown(), "Minimap-Punkt an")
+  ban.btn._scripts.OnClick(ban.btn)
+  check(not ban:IsShown() and not mb.updateDot:IsShown(), "Verstanden blendet Banner und Punkt aus")
+  ns.Update.Seen("Hans-Forever", "0.3.1")
+  check(not ban:IsShown(), "gleiche Version: Banner bleibt aus")
+  ns.Update.Seen("Berta-Forever", "0.3.2")
+  check(ban:IsShown() and mb.updateDot:IsShown(), "neuere Version: Banner + Punkt wieder an")
+  gw.gear._scripts.OnClick(gw.gear)
+  local s2 = gw.settings
+  check(s2.updateChat:GetChecked() == true, "Einstellung Update-Hinweis im Chat: Standard an")
+  s2.updateChat:SetChecked(false) s2.updateChat._scripts.OnClick(s2.updateChat)
+  check(ns.Update.ChatEnabled() == false and ban:IsShown(), "Einstellung aus; Banner bleibt")
+  s2.resetButton._scripts.OnClick(s2.resetButton) s2.resetButton._scripts.OnClick(s2.resetButton)
+  check(ns.Update.ChatEnabled() == true, "Zurücksetzen: Chat-Hinweis wieder an")
+  gw.gear._scripts.OnClick(gw.gear)
+  TheSpikeDB.update = nil ns.RefreshUpdateUI()
+  check(not ban:IsShown() and not mb.updateDot:IsShown(), "ohne gespeicherte Version: alles aus")
+end
+
 SlashCmdList.THESPIKE("find magier")
 check(rt.edit:GetText() == "magier" and w.activeKey == "recipes", "/spike find öffnet Rezepte-Tab")
 SlashCmdList.THESPIKE("")
