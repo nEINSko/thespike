@@ -28,6 +28,7 @@ Daten liegen in `WTF/Account/<ACCOUNT>/SavedVariables/TheSpikeDB.lua` (account-w
 | `/spike debug` | Clientversion und welche APIs vorhanden sind |
 | `/spike patchnotes` (auch `/spike neu`) | öffnet den Tab Patchnotes |
 | `/spike log` | öffnet das Debug-Log-Fenster (fertig markiert, Strg+C) |
+| `/spike quellen` | Messung: Herkunftszahlen der Rezepte (Berufe vorher öffnen), steht auch im Debug-Log |
 | `/spike ruhig [an|aus]` | Ruhiger Modus (Standard an): keine Routinezeilen im Chat |
 
 ## Bedienung (v0.4)
@@ -35,6 +36,9 @@ Daten liegen in `WTF/Account/<ACCOUNT>/SavedVariables/TheSpikeDB.lua` (account-w
 - Tab **Chars**: alle gespeicherten Chars (Klasse in Klassenfarbe, Level, Gilde, Berufe mit Skill, Stand).
 - Tab **Berufe**: pro Beruf die Chars mit Skill (bester zuerst) und Rezeptzahl.
 - Tab **Rezepte**: Suchfeld (Teilstring), Trefferliste „Rezept → wer kann es“. Klick = Details unten, Mouseover = Rezept-Tooltip (Fallback: Name + Beruf).
+- **Wer kann das herstellen?** (v0.5): Rezept anklicken, unten stehen alle Könner (eigene + Gilde) mit online/offline, Skill und Alter der Daten, online zuerst. Der Knopf „Anfragen“ öffnet das Flüsterfeld mit einer Vorlage – gesendet wird nie automatisch. Offline: Hinweis und Name zum Kopieren; fehlt das Flüsterfeld, erscheint der Text in einem Kopierfeld.
+- **Lücken** (v0.5): Schalter „Nur Lücken“ im Rezepte-Tab zeigt Rezepte, die 0 oder 1 Char kann (0 rot, 1 gelb). Es zählen nur Rezepte, die du selbst im Berufsfenster gesehen hast (lokaler Katalog, max. 3000, nie per Sync gesendet).
+- **/spike quellen** (v0.5): reine Messung der Rezept-Herkunft (Zahlenwerte roh, ohne Deutung); gleiche Zeilen im Debug-Log unter „Rezept-Herkunft“.
 - Listen: Mausrad oder Scrollbar rechts.
 - Minimap-Button: ziehen verschiebt ihn um die Minimap; `/spike minimap` blendet ihn aus/ein.
 - Einstellungen in `TheSpikeDB.settings` (Fensterposition, Minimap); `DB_VERSION` bleibt 1.
@@ -107,7 +111,8 @@ Mit offenem Verzauberer-Fenster (Craft-API):
 TheSpikeDB = { version = 1, chars = {
   ["Realm-Name"] = { class, race, level, guild, updated = <unix>,
     professions = { { name, skill, max }, ... },
-    recipes = { [Berufsname] = { [recipeID] = "Name" } } } } }
+    recipes = { [Berufsname] = { [recipeID] = "Name" } } } },
+  catalog = { [Berufsname] = { [recipeID] = { name, src = sourceType, cat = categoryID, t = Zähler } } } } -- v0.5, nur lokal, additiv
 ```
 Hinweis: Bei der Classic-API wird die ID aus dem Rezept-Link gelesen (Spell-/Enchant-ID);
 liefert der Client keinen Link, wird das Rezept übersprungen (`/spike debug` zeigt die Anzahl).

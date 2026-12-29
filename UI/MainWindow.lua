@@ -377,28 +377,27 @@ local function BuildRecipesTab(panel)
   tab.empty:SetPoint("CENTER", panel, "CENTER", 0, 40)
 
   function tab.ShowDetail(g)
-    local title, text = ns.UI.RecipeDetail(g)
+    local title, text, crafters = ns.UI.RecipeDetail(g)
     tab.detailTitle:SetText(title)
     tab.detailText:SetText(text)
+    ns.UI.SetAskButtons(tab, g, crafters)
   end
 
   function tab.Refresh()
-    tab.index = ns.BuildRecipeIndex()
-    local text = edit:GetText() or ""
-    local hits = ns.SearchRecipes(tab.index, text)
-    local rows = {}
-    for _, g in ipairs(hits) do
-      local names = {}
-      for _, ch in ipairs(g.chars) do names[#names + 1] = ns.UI.CharName(ch.entry, (ns.SplitKey(ch.entry.key))) end
-      rows[#rows + 1] = { payload = g, recipe = g, cols = { g.name, g.prof, table.concat(names, ", ") } }
-    end
+    local rows, count, emptyText = ns.UI.RecipeTabData(tab, edit:GetText() or "")
     tab.list.selected = nil
     tab.list:SetData(rows)
     tab.ShowDetail(nil)
-    tab.count:SetText(string.format(L.HITS, #rows))
+    tab.count:SetText(count)
     tab.empty:SetShown(#rows == 0)
-    tab.empty:SetText(#tab.index == 0 and L.NO_RECIPES or L.NO_HITS)
+    tab.empty:SetText(emptyText)
+    tab.note:SetShown(tab.gaps)
   end
+
+  ns.UI.AttachRecipeExtras(tab, panel, detail, function(cb, note)
+    cb:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -180, -1)
+    note:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 12, 8)
+  end)
 
   edit:SetScript("OnTextChanged", Guard(function() if win and win.shown then tab.Refresh() end end))
   return tab

@@ -1,5 +1,10 @@
 # Patchnotes
 
+## 0.5.0 (29.12.2026)
+- Neu: Im Rezepte-Tab siehst du, wer ein Rezept kann, und kannst anfragen.
+- Neu: Schalter "Nur Lücken" zeigt Rezepte, die kaum jemand in der Gilde kann.
+- Neu: /spike quellen zeigt zum Testen, woher Rezepte stammen.
+
 ## 0.4.3 (29.12.2026)
 - Behoben: Gespeicherte Rezepte verschwanden manchmal nach dem Neuladen.
 - The Spike löscht Rezepte jetzt nur noch, wenn ein Beruf wirklich weg ist.

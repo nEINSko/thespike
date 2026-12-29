@@ -132,3 +132,96 @@ function ns.SearchRecipes(index, text)
   end
   return out
 end
+
+-- ---------------------------------------------------------------- v0.5.0: Wer kann das / Lücken
+-- Könner eines Rezept-Treffers: online zuerst, dann Skill absteigend, dann Name.
+-- online = true/false, wenn der Gilden-Roster bekannt ist; nil = unbekannt. Der aktuelle Char zählt als online (self).
+function ns.CrafterList(g)
+  local out = {}
+  if not (g and g.chars) then return out end
+  local _, me = ns.GetChar(false)
+  local rosterOk = ns.Sync and ns.Sync.RosterReliable and ns.Sync.RosterReliable() or false
+  for _, ch in ipairs(g.chars) do
+    local e = ch.entry
+    local name = ns.SplitKey(e.key)
+    local isSelf = (me ~= nil and e.key == me)
+    local online
+    if isSelf then online = true
+    elseif ns.Sync and ns.Sync.IsOnline(name) then online = true
+    elseif rosterOk then online = false end
+    out[#out + 1] = { entry = e, key = e.key, name = name, skill = ch.skill or 0, max = ch.max or 0,
+      online = online, isSelf = isSelf, stamp = e.source == "guild" and e.stamp or e.c.updated, source = e.source }
+  end
+  table.sort(out, function(a, b)
+    local ao, bo = a.online == true, b.online == true
+    if ao ~= bo then return ao end
+    if a.skill ~= b.skill then return a.skill > b.skill end
+    return a.key:lower() < b.key:lower()
+  end)
+  return out
+end
+
+-- Flüstertext. Rezeptlink, wenn die API einen liefert (kein Secret), sonst der Name.
+function ns.WhisperText(name, g)
+  local L = ns.L
+  local label = g.name
+  if g.id then
+    local ok, link = ns.Call("C_TradeSkillUI.GetRecipeLink", g.id)
+    if ok and type(link) == "string" and link ~= "" and not (issecretvalue and issecretvalue(link)) then label = link end
+  end
+  return string.format(L.WHISPER_TEXT, name, label)
+end
+
+-- Anfrage vorbereiten, NIE senden. Rückgabe: "chat" (Eingabefeld vorbefüllt), "copy" (Text in Kopierfeld),
+-- "offline" (Char ist offline: Hinweis + Name im Kopierfeld), "self" (eigener Char).
+function ns.RequestCrafter(c, g)
+  local L = ns.L
+  if c.isSelf then return "self" end
+  if c.online == false then
+    ns.Print(string.format(L.WHISPER_OFFLINE, c.name))
+    if ns.ShowCopyBox then ns.ShowCopyBox(c.name, L.COPY_NAME_HINT) end
+    return "offline"
+  end
+  local text = ns.WhisperText(c.name, g)
+  local open = ns.Resolve("ChatFrame_OpenChat")
+  if type(open) == "function" then
+    local ok = pcall(open, "/w " .. c.name .. " " .. text)
+    if ok then return "chat" end
+  end
+  if ns.ShowCopyBox then ns.ShowCopyBox("/w " .. c.name .. " " .. text, L.COPY_TEXT_HINT) end
+  return "copy"
+end
+
+-- Lücken: Rezepte (Katalog + Gildenwissen), die von höchstens maxCrafters Chars gekonnt werden. 0 zuerst.
+-- Rückgabe: Liste wie BuildRecipeIndex (g.gap = true). Katalog-Rezepte ohne Könner haben chars = {}.
+function ns.BuildGapList(maxCrafters, index)
+  maxCrafters = maxCrafters or 1
+  index = index or ns.BuildRecipeIndex()
+  local seen, out = {}, {}
+  for _, g in ipairs(index) do seen[g.prof .. "\1" .. g.name] = true end
+  local db = ns.DB()
+  local extra = {}
+  if db and type(db.catalog) == "table" then
+    for prof, t in pairs(db.catalog) do
+      if type(t) == "table" and type(prof) == "string" then
+        for id, e in pairs(t) do
+          if type(e) == "table" and type(e.name) == "string" then
+            local k = prof .. "\1" .. e.name
+            if not seen[k] then
+              seen[k] = true
+              extra[#extra + 1] = { name = e.name, prof = prof, id = id, chars = {}, lname = e.name:lower(), src = e.src }
+            end
+          end
+        end
+      end
+    end
+  end
+  for _, g in ipairs(index) do if #g.chars <= maxCrafters then out[#out + 1] = g end end
+  for _, g in ipairs(extra) do if maxCrafters >= 0 then out[#out + 1] = g end end
+  table.sort(out, function(a, b)
+    if #a.chars ~= #b.chars then return #a.chars < #b.chars end
+    if a.lname ~= b.lname then return a.lname < b.lname end
+    return a.prof < b.prof
+  end)
+  return out
+end

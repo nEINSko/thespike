@@ -4,6 +4,11 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.5.0", date = "29.12.2026", items = {
+    "Neu: Im Rezepte-Tab siehst du, wer ein Rezept kann, und kannst anfragen.",
+    "Neu: Schalter \"Nur Lücken\" zeigt Rezepte, die kaum jemand in der Gilde kann.",
+    "Neu: /spike quellen zeigt zum Testen, woher Rezepte stammen.",
+  } },
   { version = "0.4.3", date = "29.12.2026", items = {
     "Behoben: Gespeicherte Rezepte verschwanden manchmal nach dem Neuladen.",
     "The Spike löscht Rezepte jetzt nur noch, wenn ein Beruf wirklich weg ist.",

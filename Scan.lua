@@ -282,15 +282,191 @@ local function ScanModern()
   local ok, ids = ns.Call("C_TradeSkillUI.GetAllRecipeIDs")
   if not ok then return nil, tostring(ids) end
   if type(ids) ~= "table" then return nil, "GetAllRecipeIDs lieferte kein Table" end
-  local recipes, count = {}, 0
+  local recipes, count, all = {}, 0, {}
   for _, id in ipairs(ids) do
     local ok2, info = ns.Call("C_TradeSkillUI.GetRecipeInfo", id)
-    if ok2 and type(info) == "table" and info.learned == true and info.name then
-      recipes[id] = info.name
-      count = count + 1
+    if ok2 and type(info) == "table" then
+      all[#all + 1] = { id = id, info = info }
+      if info.learned == true and info.name then
+        recipes[id] = info.name
+        count = count + 1
+      end
     end
   end
-  return recipes, count
+  return recipes, count, all
+end
+
+-- ---------------------------------------------------------------- Katalog + Herkunft (v0.5.0)
+-- db.catalog[Beruf][id] = { name, src = sourceType, cat = categoryID, t = Zähler }: ALLE Rezepte des
+-- geöffneten Berufs (auch ungelernte). Nur lokal, wird nie per Sync gesendet. Max. CATALOG_MAX Einträge.
+local CATALOG_MAX, CHUNK, CHUNK_MIN = 3000, 100, 300
+local catRun, catSig = {}, {}
+ns.CATALOG_MAX = CATALOG_MAX
+ns.srcStats, ns.srcText = {}, {}
+
+local function SafeNum(v)
+  if type(v) ~= "number" then return nil end
+  if issecretvalue and issecretvalue(v) then return nil end
+  return v
+end
+
+local function SafeName(v)
+  if type(v) ~= "string" or v == "" then return nil end
+  if issecretvalue and issecretvalue(v) then return nil end
+  return v
+end
+
+function ns.CatalogCount()
+  local db, n = ns.DB(), 0
+  if db and type(db.catalog) == "table" then
+    for _, t in pairs(db.catalog) do if type(t) == "table" then for _ in pairs(t) do n = n + 1 end end end
+  end
+  return n
+end
+
+-- Älteste Einträge entfernen, bis höchstens `max` übrig sind.
+function ns.CatalogTrim(max)
+  max = max or CATALOG_MAX
+  local db = ns.DB()
+  if not (db and type(db.catalog) == "table") then return 0 end
+  local list = {}
+  for prof, t in pairs(db.catalog) do
+    if type(t) == "table" then
+      for id, e in pairs(t) do list[#list + 1] = { prof = prof, id = id, t = type(e) == "table" and e.t or 0 } end
+    end
+  end
+  local over = #list - max
+  if over <= 0 then return 0 end
+  table.sort(list, function(a, b) if a.t ~= b.t then return a.t < b.t end return tostring(a.id) < tostring(b.id) end)
+  for i = 1, over do db.catalog[list[i].prof][list[i].id] = nil end
+  ns.Log("INFO", "Katalog: " .. over .. " älteste Einträge entfernt (Limit " .. max .. ")")
+  return over
+end
+
+local function CleanSample(s)
+  if s == nil then return ns.L.SRC_EMPTY end
+  s = SafeName(s)
+  if not s then return ns.L.SRC_SECRET end
+  s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("[%c|]", " ")
+  if #s > 120 then s = s:sub(1, 120) end
+  return s
+end
+
+local function SampleSourceText(stat)
+  local have = ns.Resolve("C_TradeSkillUI.GetRecipeSourceText") ~= nil
+  local out = { fn = have, learned = {}, unlearned = {} }
+  if have then
+    for _, kind in ipairs({ "learned", "unlearned" }) do
+      for _, s in ipairs(stat.samples[kind]) do
+        local ok, txt = ns.Call("C_TradeSkillUI.GetRecipeSourceText", s.id)
+        local shown
+        if not ok then shown = ns.L.SRC_ERR
+        elseif txt == nil or txt == "" then shown = ns.L.SRC_EMPTY
+        else shown = CleanSample(txt) end
+        out[kind][#out[kind] + 1] = { name = s.name, text = shown }
+      end
+    end
+  end
+  return out
+end
+
+-- all = { {id=, info=}, ... }. Bei > CHUNK_MIN Rezepten über mehrere Frames verteilt (CHUNK pro Frame).
+function ns.CatalogScan(prof, all, learnedCount)
+  local db = ns.DB()
+  if not (db and type(prof) == "string" and type(all) == "table" and #all > 0) then return end
+  local gen = ns.scanState and ns.scanState.gen or 0
+  local sig = #all .. ":" .. tostring(learnedCount)
+  local prev = catSig[prof]
+  if prev and prev.sig == sig and prev.gen == gen then return end
+  catSig[prof] = { sig = sig, gen = gen }
+  local token = (catRun[prof] or 0) + 1
+  catRun[prof] = token
+  local stat = { prof = prof, total = #all, learned = 0, bySrc = {}, samples = { learned = {}, unlearned = {} } }
+  local pos, total = 1, #all
+
+  local function finish()
+    ns.srcStats[prof] = stat
+    ns.srcText[prof] = SampleSourceText(stat)
+    local d = ns.CatalogCount()
+    if d > CATALOG_MAX then ns.CatalogTrim(CATALOG_MAX) end
+    for _, line in ipairs(ns.SourceLines(prof)) do ns.Log("INFO", line) end
+  end
+
+  local function step()
+    if catRun[prof] ~= token then return end
+    local db2 = ns.DB()
+    if not db2 then return end
+    db2.catalog = type(db2.catalog) == "table" and db2.catalog or {}
+    db2.catalog[prof] = type(db2.catalog[prof]) == "table" and db2.catalog[prof] or {}
+    local cat = db2.catalog[prof]
+    local last = total <= CHUNK_MIN and total or math.min(total, pos + CHUNK - 1)
+    for i = pos, last do
+      local id, info = all[i].id, all[i].info
+      local name = SafeName(info.name)
+      if name and type(id) == "number" then
+        local src, cid = SafeNum(info.sourceType), SafeNum(info.categoryID)
+        local learned = info.learned == true
+        db2.catalogSeq = (db2.catalogSeq or 0) + 1
+        local e = cat[id]
+        if type(e) ~= "table" then e = {} cat[id] = e end
+        e.name, e.src, e.cat, e.t = name, src, cid, db2.catalogSeq
+        -- Messung (C)
+        local key = src == nil and "nil" or src
+        local b = stat.bySrc[key]
+        if not b then b = { learned = 0, unlearned = 0, ex = {} } stat.bySrc[key] = b end
+        if learned then b.learned = b.learned + 1 stat.learned = stat.learned + 1 else b.unlearned = b.unlearned + 1 end
+        if #b.ex < 3 then b.ex[#b.ex + 1] = name end
+        local sl = stat.samples[learned and "learned" or "unlearned"]
+        if #sl < 2 then sl[#sl + 1] = { id = id, name = name } end
+      end
+    end
+    if last < total then
+      pos = last + 1
+      After(0, step)
+    else
+      finish()
+    end
+  end
+  step()
+end
+
+-- Zeilen für /spike quellen und den Debug-Log (nur Zahlen roh, keine Deutung). prof = nur dieser Beruf.
+function ns.SourceLines(onlyProf)
+  local L = ns.L
+  local out = {}
+  local have = ns.Resolve("C_TradeSkillUI.GetRecipeSourceText") ~= nil
+  if not onlyProf then
+    out[#out + 1] = L.SRC_FUNC .. ": " .. (have and L.YES or L.NO)
+  end
+  local profs = {}
+  for p in pairs(ns.srcStats) do if not onlyProf or p == onlyProf then profs[#profs + 1] = p end end
+  table.sort(profs)
+  if #profs == 0 and not onlyProf then out[#out + 1] = L.SRC_NONE end
+  for _, p in ipairs(profs) do
+    local st = ns.srcStats[p]
+    out[#out + 1] = string.format(L.SRC_PROF, p, st.total, st.learned, st.total - st.learned)
+    local keys = {}
+    for k in pairs(st.bySrc) do if k ~= "nil" then keys[#keys + 1] = k end end
+    table.sort(keys)
+    if st.bySrc["nil"] then keys[#keys + 1] = "nil" end
+    for _, k in ipairs(keys) do
+      local b = st.bySrc[k]
+      if k == "nil" then
+        out[#out + 1] = string.format(L.SRC_NIL, b.learned + b.unlearned, b.learned, b.unlearned, table.concat(b.ex, ", "))
+      else
+        out[#out + 1] = string.format(L.SRC_ROW, k, b.learned, b.unlearned, table.concat(b.ex, ", "))
+      end
+    end
+    local tx = ns.srcText[p]
+    if tx and tx.fn then
+      for _, kind in ipairs({ "learned", "unlearned" }) do
+        for _, s in ipairs(tx[kind]) do
+          out[#out + 1] = string.format(kind == "learned" and L.SRC_TEXT_L or L.SRC_TEXT_U, s.name, s.text)
+        end
+      end
+    end
+  end
+  return out
 end
 
 -- Alte Classic-API: GetNumTradeSkills/GetTradeSkillInfo
@@ -393,8 +569,12 @@ function ns.ScanTradeSkill(trigger)
   end
   profName = CanonicalProf(profName, profInfo)
   ns.scanTrigger = trigger
-  local recipes, count = ScanModern()
+  local recipes, count, all = ScanModern()
   local source = "C_TradeSkillUI"
+  if recipes and all and #all > 0 then
+    local okc, errc = pcall(ns.CatalogScan, profName, all, count)
+    if not okc then ns.Log("ERROR", "Katalog-Scan: " .. tostring(errc)) end
+  end
   if not recipes then
     local modernErr = count
     recipes, count = ScanClassicTrade()

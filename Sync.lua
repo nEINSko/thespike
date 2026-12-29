@@ -205,6 +205,7 @@ end
 local function rosterReliable()
   return roster.count > 0 and roster.at ~= nil and Comm.Now() - roster.at < 900
 end
+function Sync.RosterReliable() return rosterReliable() end
 
 local function isMember(sender)
   local s = short(sender)

@@ -132,6 +132,7 @@ ns.DEBUG_APIS = {
   "GetNumTradeSkills", "GetTradeSkillInfo", "GetTradeSkillLine", "GetTradeSkillRecipeLink",
   "IsTradeSkillLinked", "IsTradeSkillGuild",
   "GetNumCrafts", "GetCraftInfo", "GetCraftName", "GetCraftDisplaySkillLine", "GetCraftRecipeLink",
+  "C_TradeSkillUI.GetRecipeSourceText", "C_TradeSkillUI.GetRecipeLink", "ChatFrame_OpenChat",
   "C_ChatInfo.SendAddonMessage", "SendAddonMessage", "ChatThrottleLib",
 }
 ns.DEBUG_EVENT_GROUPS = {
@@ -261,6 +262,11 @@ function ns.BuildReport()
       end
     end
     add("Gespeichert: eigene Chars " .. own .. " (" .. ownR .. " Rezepte) | aus Gilde " .. gs .. " (" .. gr .. " Rezepte)")
+  end)
+
+  section(ns.L.SRC_SECTION, function()
+    for _, line in ipairs(ns.SourceLines()) do add(S(line)) end
+    add("Katalog: " .. ns.CatalogCount() .. "/" .. tostring(ns.CATALOG_MAX) .. " Rezepte (nur lokal)")
   end)
 
   section("Sync", function()

@@ -203,6 +203,12 @@ ns.Commands.debug = function()
   end
 end
 
+-- /spike quellen: Verteilung der Rezept-Herkunft (nur Messung, Zahlen roh)
+ns.Commands.quellen = function()
+  P("|cffffd100" .. ns.L.SRC_SECTION .. "|r")
+  for _, line in ipairs(ns.SourceLines()) do P(line) end
+end
+
 ns.Commands.log = function()
   if ns.ShowLogWindow then ns.ShowLogWindow() else P("Log-Fenster nicht geladen.") end
 end

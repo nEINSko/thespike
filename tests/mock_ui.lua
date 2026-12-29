@@ -45,6 +45,7 @@ function Region:NumLines() return 0 end
 function Region:GetFrameLevel() return 1 end
 function Region:GetHeight() return self._h end
 function Region:SetChecked(v) self._checked = v end
+function Region:GetChecked() return self._checked and true or false end
 function Region:IsMouseEnabled() return true end
 function Region:HookScript(n, fn) local old = self._scripts[n] self._scripts[n] = function(...) if old then old(...) end return fn(...) end end
 Region.SetBackdrop = nil -- wie ohne Mixin; ApplyBackdrop muss auf Textur ausweichen
@@ -797,6 +798,199 @@ do
 
   GetTime = realGT
   C_TradeSkillUI, GetProfessions, GetProfessionInfo = nil, nil, nil
+end
+
+-- ================= v0.5.0: Wer kann das, Lücken, Rezept-Herkunft =================
+do
+  installBlizzFuncs() installXML(nil)
+  REALM = ""
+  local T5, N5 = {}, 0
+  C_Timer = { After = function(d, fn) T5[#T5 + 1] = { at = N5 + d, fn = fn } end }
+  local function adv(dt)
+    N5 = N5 + dt
+    local again = true
+    while again do
+      again = false
+      for i, t in ipairs(T5) do if t.at <= N5 then table.remove(T5, i) t.fn() again = true break end end
+    end
+  end
+  local INFO = {
+    [10] = { name = "R10", learned = true, sourceType = 1, categoryID = 5 },
+    [11] = { name = "R11", learned = true },
+    [12] = { name = "R12", learned = false, sourceType = 2, categoryID = 5 },
+    [13] = { name = "R13", learned = false, sourceType = 2, categoryID = 6 },
+    [14] = { name = "R14", learned = false },
+  }
+  local srcText = { [10] = "Händler Foo", [12] = "Quest Bar" }
+  local A = { ids = { 10, 11, 12, 13, 14 }, st = "fn" }
+  GetProfessions = function() return 1 end
+  GetProfessionInfo = function() return "Schneiderei", 136249, 100, 300 end
+  C_TradeSkillUI = {
+    GetAllRecipeIDs = function() return A.ids end,
+    GetRecipeInfo = function(id) return A.info and A.info(id) or INFO[id] end,
+    GetBaseProfessionInfo = function() return { professionName = "Schneiderei" } end,
+    IsTradeSkillLinked = function() return false end, IsTradeSkillGuild = function() return false end,
+    GetRecipeLink = function(id) return "|cff71d5ff|Hspell:" .. id .. "|h[R" .. id .. "]|h|r" end,
+  }
+  local function setSrcText(mode)
+    if mode == "fn" then C_TradeSkillUI.GetRecipeSourceText = function(id) return srcText[id] end
+    elseif mode == "secret" then C_TradeSkillUI.GetRecipeSourceText = function() return "GEHEIM" end
+    else C_TradeSkillUI.GetRecipeSourceText = nil end
+  end
+  local OPENED, SENT = {}, { n = 0 }
+  ChatFrame_OpenChat = function(t) OPENED[#OPENED + 1] = t end
+  SendChatMessage = function() SENT.n = SENT.n + 1 end
+
+  -- C) Messung: Verteilung, nil, Quellentext vorhanden/fehlt/geheim
+  setSrcText("fn")
+  local n = fresh()
+  n.frame._scripts.OnEvent(n.frame, "PLAYER_ENTERING_WORLD")
+  n.frame._scripts.OnEvent(n.frame, "TRADE_SKILL_SHOW") adv(0.3)
+  local me = n.GetChar(false)
+  check(n.CountRecipes(me, "Schneiderei") == 2, "v0.5: nur gelernte Rezepte in c.recipes")
+  local cat = n.DB().catalog and n.DB().catalog.Schneiderei
+  check(cat and cat[12] and cat[12].name == "R12" and cat[12].src == 2 and cat[12].cat == 5, "Katalog enthält ungelerntes Rezept mit src/cat")
+  check(cat and cat[14] and cat[14].src == nil, "Katalog: src=nil bleibt nil")
+  check(n.CatalogCount() == 5, "Katalog 5 Einträge, ist " .. n.CatalogCount())
+  local lines = table.concat(n.SourceLines(), "\n")
+  check(lines:find("src=1: 1 gelernt / 0 ungelernt, z. B. R10", 1, true), "Quellen: src=1 Verteilung")
+  check(lines:find("src=2: 0 gelernt / 2 ungelernt, z. B. R12, R13", 1, true), "Quellen: src=2 Verteilung + Beispiele")
+  check(lines:find("src=nil: 2 (1 gelernt / 1 ungelernt)", 1, true), "Quellen: src=nil")
+  check(lines:find("GetRecipeSourceText vorhanden: ja", 1, true), "Quellen: Funktion vorhanden")
+  check(lines:find("Quellentext (gelernt) R10: Händler Foo", 1, true) and lines:find("Quellentext (ungelernt) R12: Quest Bar", 1, true), "Quellentext gelernt/ungelernt getrennt")
+  check(#CHAT == 0, "ruhig: Katalog-Scan schreibt nichts in den Chat, waren " .. #CHAT)
+  CHAT = {} SlashCmdList.THESPIKE("quellen")
+  local qc = table.concat(CHAT, "\n")
+  check(qc:find("Rezept%-Herkunft") and qc:find("src=2", 1, true), "/spike quellen gibt Verteilung aus")
+  check(n.BuildReport():find("== Rezept-Herkunft ==", 1, true) and n.BuildReport():find("src=2", 1, true), "Debug-Log hat Abschnitt Rezept-Herkunft")
+  check(n.BuildReport():find("Katalog: 5/3000", 1, true), "Debug-Log nennt Katalogumfang")
+  -- Funktion fehlt
+  setSrcText("none")
+  local n2 = fresh()
+  n2.frame._scripts.OnEvent(n2.frame, "PLAYER_ENTERING_WORLD")
+  n2.frame._scripts.OnEvent(n2.frame, "TRADE_SKILL_SHOW") adv(0.3)
+  local l2 = table.concat(n2.SourceLines(), "\n")
+  check(l2:find("vorhanden: nein", 1, true) and not l2:find("Quellentext", 1, true), "Quellentext-Funktion fehlt: nein, keine Textzeilen")
+  check(l2:find("src=1:", 1, true), "ohne Quellentext-Funktion trotzdem Verteilung")
+  -- liefert Secret
+  setSrcText("secret")
+  issecretvalue = function(v) return v == "GEHEIM" end
+  local n3b = fresh()
+  n3b.frame._scripts.OnEvent(n3b.frame, "PLAYER_ENTERING_WORLD")
+  n3b.frame._scripts.OnEvent(n3b.frame, "TRADE_SKILL_SHOW") adv(0.3)
+  local l3 = table.concat(n3b.SourceLines(), "\n")
+  check(l3:find("Quellentext (gelernt) R10: (geheim)", 1, true), "Secret-Quellentext wird nicht ausgegeben")
+  issecretvalue = nil
+  setSrcText("fn")
+
+  -- B) Katalog-Limit
+  n.CatalogTrim(3)
+  check(n.CatalogCount() == 3, "Katalog-Limit 3 greift, ist " .. n.CatalogCount())
+  local c2 = n.DB().catalog.Schneiderei
+  check(c2[14] and c2[13] and c2[12] and not c2[10] and not c2[11], "älteste Einträge fliegen zuerst raus")
+  check(n.CatalogTrim(3) == 0, "Trim ohne Überlauf entfernt nichts")
+  check(n.DB().version == 1 and n.DB_VERSION == 1, "DB_VERSION bleibt 1")
+
+  -- A) Wer kann das: own + guild, online zuerst, Flüstervorlage ohne Senden
+  local function guildEntry(name, skill, ids, age)
+    local rec = {}
+    for _, id in ipairs(ids) do rec[id] = "R" .. id end
+    return { key = "Realm-" .. name, source = "guild", from = name, stamp = os.time() - age,
+      c = { class = "MAGE", level = 30, professions = { { name = "Schneiderei", skill = skill, max = 300 } },
+        recipes = { Schneiderei = rec }, updated = os.time() - age } }
+  end
+  n.Sync.GuildEntries = function()
+    return { guildEntry("Anna", 50, { 12, 13 }, 3600), guildEntry("Berta", 300, { 10, 13 }, 7200), guildEntry("Carl", 200, { 13 }, 60) }
+  end
+  n.Sync.IsOnline = function(name) return name == "Anna" or name == "Carl" end
+  n.Sync.RosterReliable = function() return true end
+  local idx = n.BuildRecipeIndex()
+  local g13
+  for _, g in ipairs(idx) do if g.name == "R13" then g13 = g end end
+  check(g13 and #g13.chars == 3, "R13: drei Könner (nur Gilde)")
+  local cr = n.CrafterList(g13)
+  check(cr[1].name == "Carl" and cr[2].name == "Anna" and cr[3].name == "Berta", "Sortierung: online zuerst, dann Skill: " .. cr[1].name .. cr[2].name .. cr[3].name)
+  check(cr[1].online == true and cr[3].online == false, "Online-Status Carl an, Berta aus")
+  local rows, _, _ = nil, nil, nil
+  local title, text, crafters = n.UI.RecipeDetail(g13)
+  check(text:find("online") and text:find("offline") and text:find("50/300") and text:find("vor 1 h"), "Detail: Status, Skill, Alter")
+  -- Flüstern
+  OPENED = {} SENT.n = 0
+  check(n.RequestCrafter(cr[1], g13) == "chat", "Anfrage online -> Chat vorbefüllt")
+  check(#OPENED == 1 and OPENED[1]:find("^/w Carl Hallo Carl, kannst du mir ") and OPENED[1]:find("Hspell:13", 1, true) and OPENED[1]:find("Danke!", 1, true), "Vorlage mit Rezeptlink: " .. tostring(OPENED[1]))
+  check(SENT.n == 0, "SendChatMessage wird nie aufgerufen")
+  C_TradeSkillUI.GetRecipeLink = nil
+  OPENED = {}
+  n.RequestCrafter(cr[2], g13)
+  check(OPENED[1] and OPENED[1]:find("kannst du mir R13 herstellen", 1, true), "ohne Link: Rezeptname")
+  check(n.RequestCrafter(cr[3], g13) == "offline" and #OPENED == 1, "offline: nichts vorbefüllt")
+  local cb = n.PeekCopyBox()
+  check(cb and cb:IsShown() and cb.edit:GetText() == "Berta", "offline: Name im Kopierfeld")
+  check(chatHas("offline"), "offline: Hinweis")
+  cb:Hide()
+  ChatFrame_OpenChat = nil
+  check(n.RequestCrafter(cr[1], g13) == "copy" and cb:IsShown() and cb.edit:GetText():find("^/w Carl Hallo"), "ohne ChatFrame_OpenChat: Text im Kopierfeld")
+  check(SENT.n == 0, "auch im Fallback nichts gesendet")
+  ChatFrame_OpenChat = function(t) OPENED[#OPENED + 1] = t end
+  check(n.RequestCrafter({ isSelf = true, name = "Tester" }, g13) == "self", "eigener Char: keine Anfrage")
+
+  -- B) Lücken: 0 / 1 / mehr Könner
+  C_TradeSkillUI.GetRecipeLink = function(id) return "|Hspell:" .. id .. "|h[R" .. id .. "]|h" end
+  local gl = n.BuildGapList(1)
+  local names = {}
+  for _, g in ipairs(gl) do names[#names + 1] = g.name .. ":" .. #g.chars end
+  -- Katalog hat nach Trim nur noch 12,13,14; R10/R11 stammen aus eigenen Rezepten
+  check(table.concat(names, ",") == "R14:0,R11:1,R12:1", "Lücken (N=1) sortiert, 0 zuerst: " .. table.concat(names, ","))
+  local gl0 = n.BuildGapList(0)
+  check(#gl0 == 1 and gl0[1].name == "R14", "Lücken N=0: nur R14")
+  -- UI in beiden Stilen
+  n.ShowWindow("recipes")
+  local bw = n.Blizz.Peek()
+  local rt = bw.tabs[3].ui
+  check(rt.gapCheck and rt.askButtons and #rt.askButtons == n.UI.MAX_CRAFTERS, "Blizzard: Schalter + Anfrage-Knöpfe da")
+  rt.edit:SetText("R13")
+  check(#rt.list.data == 1, "Blizzard: Suche R13 = 1 Treffer")
+  rt.ShowDetail(rt.list.data[1].recipe)
+  check(rt.askButtons[1]:IsShown() and rt.askButtons[1]._text:find("Carl") and rt.askButtons[3]._text:find("offline"), "Anfrage-Knöpfe: Carl online, Berta offline")
+  OPENED = {} SENT.n = 0
+  rt.askButtons[1]._scripts.OnClick(rt.askButtons[1])
+  check(#OPENED == 1 and OPENED[1]:find("^/w Carl") and SENT.n == 0, "Knopfklick öffnet Flüsterfeld, sendet nicht")
+  rt.edit:SetText("")
+  rt.gapCheck:SetChecked(true) rt.gapCheck._scripts.OnClick(rt.gapCheck)
+  check(rt.gaps and #rt.list.data == 3 and rt.note:IsShown(), "Blizzard: Nur Lücken zeigt 3 + Hinweis")
+  check(rt.list.data[1].cols[3]:find("kann: 0 Chars", 1, true) and rt.list.data[1].cols[3]:find("ff4444", 1, true), "Lücke 0 rot")
+  check(rt.list.data[2].cols[3]:find("kann: 1 Chars", 1, true) and rt.list.data[2].cols[3]:find("ffd100", 1, true), "Lücke 1 gelb")
+  check(rt.note._text:find("im Berufsfenster gesehen", 1, true), "ehrlicher Hinweis")
+  rt.gapCheck:SetChecked(false) rt.gapCheck._scripts.OnClick(rt.gapCheck)
+  check(not rt.gaps and not rt.note:IsShown(), "Schalter aus: normale Liste")
+  n.SetStyle("flat")
+  n.ShowWindow("recipes")
+  local ft = n.Flat.Peek().tabs[3].ui
+  check(ft.gapCheck and #ft.askButtons == n.UI.MAX_CRAFTERS, "Einfach: Schalter + Anfrage-Knöpfe da")
+  ft.gapCheck:SetChecked(true) ft.gapCheck._scripts.OnClick(ft.gapCheck)
+  check(#ft.list.data == 3, "Einfach: Nur Lücken zeigt 3")
+  ft.edit:SetText("R13") ft.gapCheck:SetChecked(false) ft.gapCheck._scripts.OnClick(ft.gapCheck)
+  ft.ShowDetail(ft.list.data[1].recipe)
+  check(ft.askButtons[2]:IsShown(), "Einfach: Knöpfe belegt")
+  -- Sync-Protokoll unverändert, Katalog nicht im Sync
+  check(not (n.Sync.DebugLines and table.concat(n.Sync.DebugLines(), "\n"):find("catalog")), "Katalog nicht im Sync")
+
+  -- Chunking: > 300 Rezepte werden über Frames verteilt
+  local big = {}
+  for i = 1, 650 do big[i] = 1000 + i end
+  A.ids = big
+  A.info = function(id) return { name = "B" .. id, learned = (id % 2 == 0), sourceType = id % 3 } end
+  local n4 = fresh()
+  n4.frame._scripts.OnEvent(n4.frame, "PLAYER_ENTERING_WORLD")
+  n4.ScanTradeSkill("test")
+  check(n4.CatalogCount() == 100, "erster Frame: genau 100 Rezepte, ist " .. n4.CatalogCount())
+  adv(0.1)
+  check(n4.CatalogCount() == 650, "nach weiteren Frames: 650, ist " .. n4.CatalogCount())
+  check(n4.srcStats.Schneiderei and n4.srcStats.Schneiderei.total == 650, "Messung nach Chunking vollständig")
+  A.ids = { 10, 11, 12, 13, 14 } A.info = nil
+
+  ChatFrame_OpenChat, SendChatMessage = nil, nil
+  C_Timer, C_TradeSkillUI, GetProfessions, GetProfessionInfo = nil, nil, nil, nil
 end
 
 print(string.format("%d Checks, %d Fehler", checks, fails))

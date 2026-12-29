@@ -259,23 +259,28 @@ local function BuildRecipesTab(panel)
   tab.empty:SetPoint("CENTER", panel, "CENTER", 0, 40)
 
   function tab.ShowDetail(g)
-    local title, text = UI.RecipeDetail(g)
+    local title, text, crafters = UI.RecipeDetail(g)
     tab.detailTitle:SetText(title)
     tab.detailText:SetText(text)
+    UI.SetAskButtons(tab, g, crafters)
   end
 
   function tab.Refresh()
-    tab.index = ns.BuildRecipeIndex()
-    local hits = ns.SearchRecipes(tab.index, edit:GetText() or "")
-    local rows = UI.RecipeRows(hits)
+    local rows, count, emptyText = UI.RecipeTabData(tab, edit:GetText() or "")
     tab.list.selected = nil
     tab.list:SetData(rows)
     tab.ShowDetail(nil)
-    tab.count:SetText(string.format(L.HITS, #rows))
+    tab.count:SetText(count)
     tab.empty:SetShown(#rows == 0)
-    tab.empty:SetText(#tab.index == 0 and L.NO_RECIPES or L.NO_HITS)
+    tab.empty:SetText(emptyText)
+    tab.note:SetShown(tab.gaps)
     if win then win.footerText:SetText("") end
   end
+
+  UI.AttachRecipeExtras(tab, panel, detail, function(cb, note)
+    cb:SetPoint("TOPLEFT", edit, "TOPRIGHT", 12, 1)
+    note:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 10, 6)
+  end)
 
   local function OnText() if win and win.shown then tab.Refresh() end end
   if edit.HookScript then edit:HookScript("OnTextChanged", Guard(OnText))
