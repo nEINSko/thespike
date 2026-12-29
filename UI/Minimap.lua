@@ -33,6 +33,8 @@ function ns.UpdateMinimapDot()
   end
 end
 
+local ICON_PATH = "Interface\\AddOns\\TheSpike\\Media\\minimap-icon-64"
+
 local function Create()
   if button or not Minimap then return end
   local b = CreateFrame("Button", "TheSpikeMinimapButton", Minimap)
@@ -44,9 +46,17 @@ local function Create()
   if b.SetMovable then b:SetMovable(true) end
 
   local icon = b:CreateTexture(nil, "ARTWORK")
-  icon:SetSize(20, 20)
+  icon:SetSize(22, 22)
   icon:SetPoint("CENTER", b, "CENTER", 0, 0)
-  icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+  -- Eigenes Logo; lädt es nicht (Fehler oder Datei fehlt), bleibt das alte Buch-Icon.
+  local FALLBACK = "Interface\\Icons\\INV_Misc_Book_09"
+  local okTex = pcall(icon.SetTexture, icon, ICON_PATH)
+  if okTex and icon.GetTexture then
+    local okGet, got = pcall(icon.GetTexture, icon)
+    if okGet and got == nil then okTex = false end
+  end
+  if not okTex then icon:SetTexture(FALLBACK) end
+  b.icon = icon
   local border = b:CreateTexture(nil, "OVERLAY")
   border:SetSize(53, 53)
   border:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)

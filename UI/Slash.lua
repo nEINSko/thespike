@@ -213,6 +213,13 @@ ns.Commands.debug = function()
   if ns.Sync then
     for _, line in ipairs(ns.Sync.DebugLines()) do P(line) end
   end
+
+  -- Gilde-Dashboard (v0.9.0)
+  if ns.Roster then
+    P("|cffffd100Gilde-Dashboard|r")
+    local okR, lines = pcall(ns.Roster.DebugLines)
+    for _, line in ipairs(okR and lines or { "Fehler: " .. tostring(lines) }) do P(line) end
+  end
 end
 
 -- /spike quellen: Verteilung der Rezept-Herkunft (nur Messung, Zahlen roh)

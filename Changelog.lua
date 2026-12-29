@@ -4,6 +4,10 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.9.0", date = "29.12.2026", items = {
+    "Neuer Tab \"Gilde\": Online-Stand, Klassenfilter, Suche.",
+    "Neues Logo, auch am Minimap-Button.",
+  } },
   { version = "0.8.9", date = "29.12.2026", items = {
     "Berufe: Die Übersicht 'Alle Berufe' ist weg, die Liste links reicht.",
   } },

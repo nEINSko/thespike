@@ -166,7 +166,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 22, "TOC hat 22 Lua-Dateien, hat " .. #toc)
+check(#toc == 24, "TOC hat 24 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -1724,6 +1724,19 @@ do
     local ok, perr = pcall(chunk, { check = check, fresh = fresh, toc = toc, loadfile_ = loadfile_,
       installBlizzFuncs = installBlizzFuncs, installXML = installXML })
     check(ok, "mock_measure Lauf: " .. tostring(perr))
+  end
+end
+
+-- ================= v0.9.0: Tab Gilde (eigene Datei) =================
+do
+  local fh = assert(io.open(ROOT .. "/tests/mock_guild.lua", "rb"))
+  local src = fh:read("a") fh:close()
+  local chunk, err = _G.load(src, "@tests/mock_guild.lua")
+  check(chunk ~= nil, "mock_guild laden: " .. tostring(err))
+  if chunk then
+    local ok, perr = pcall(chunk, { check = check, fresh = fresh, installBlizzFuncs = installBlizzFuncs,
+      removeBlizzFuncs = removeBlizzFuncs, installXML = installXML })
+    check(ok, "mock_guild Lauf: " .. tostring(perr))
   end
 end
 

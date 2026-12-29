@@ -36,7 +36,7 @@ The Spike ist nur für das offizielle WoW Forever getestet.
 
 ## Bedienung
 
-- **Chars:** alle bekannten Chars mit Klasse, Level und Berufen.
+- **Gilde:** alle Mitglieder mit Online-Stand, Klasse, Level und Zone; Filter Alle/Online/Meine, Klassen und Suche.
 - **Berufe:** Übersicht als Kacheln (Beruf, Anzahl Handwerker, davon online). Ein Klick auf eine Kachel oder links in der Seitenleiste öffnet den Beruf: oben die Handwerker, darunter die Rezepte mit Suche, „Nur online“ und „Nur Lücken“. Ein Klick auf ein Rezept zeigt, wer es kann. „Zurück“ führt zur Übersicht.
 - **Rezepte:** Suchfeld oben, darunter die Treffer. Ein Klick zeigt, wer das Rezept herstellen kann. „Anfragen“ bereitet eine Nachricht vor, die du selbst abschickst. The Spike sendet nie von allein.
 - **Patchnotes:** was in welcher Version neu ist.
@@ -45,7 +45,7 @@ The Spike ist nur für das offizielle WoW Forever getestet.
 
 **Anfragen:** Ist der Handwerker online, flüsterst du ihn mit einer fertigen Vorlage an. Ist er offline, bereitet „Per Post anfragen“ einen höflichen Brief vor. Du schickst ihn selbst ab, es werden nie Gold oder Gegenstände angehängt.
 
-**Seitenleiste:** In den Tabs Chars, Berufe und Rezepte wählst du links aus (Filter oder Beruf). Bei schmalem Fenster verschwindet sie.
+**Seitenleiste:** In den Tabs Berufe und Rezepte wählst du links aus (Filter oder Beruf). Bei schmalem Fenster verschwindet sie.
 
 **Einstellungen:** Das Zahnrad unten rechts öffnet sie, ein zweiter Klick oder ein Tab schließt sie. Dort stehen Abgleich, Ruhiger Modus, Minimap-Button, Fensterstil, Fenstergröße, Patchnotes nach Update und Zurücksetzen.
 

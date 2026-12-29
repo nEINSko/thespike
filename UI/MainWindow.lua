@@ -106,11 +106,12 @@ end
 local function NewList(parent, spec)
   local list = { offset = 0, data = {}, rows = {} }
   local nrows, cols = spec.rows, spec.columns
+  local rowH = spec.rowH or ROW_H
   local totalW = 0
   for _, c in ipairs(cols) do totalW = totalW + c.w end
 
   local frame = CreateFrame("Frame", nil, parent)
-  frame:SetSize(totalW + SCROLL_W, nrows * ROW_H)
+  frame:SetSize(totalW + SCROLL_W, nrows * rowH)
   list.frame = frame
 
   -- Kopfzeile
@@ -163,8 +164,8 @@ local function NewList(parent, spec)
 
   for i = 1, nrows do
     local row = CreateFrame("Button", nil, frame)
-    row:SetSize(totalW, ROW_H)
-    row:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -(i - 1) * ROW_H)
+    row:SetSize(totalW, rowH)
+    row:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -(i - 1) * rowH)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints(row)
     SetColor(row.bg, 0.3, 0.25, 0.05, 0.5)
@@ -177,7 +178,7 @@ local function NewList(parent, spec)
     row.fs = {}
     local cx = 0
     for ci, c in ipairs(cols) do
-      local fs = NewFont(row, "GameFontHighlightSmall", c.justify)
+      local fs = NewFont(row, spec.font or "GameFontHighlightSmall", c.justify)
       fs:SetPoint("LEFT", row, "LEFT", cx + 2, 0)
       fs:SetWidth(c.w - 4)
       row.fs[ci] = fs
@@ -190,6 +191,8 @@ local function NewList(parent, spec)
         list.selected = self.data.payload
         Render()
         spec.onClick(self.data)
+      elseif self.data and self.data.header and spec.onHeader then
+        spec.onHeader(self.data)
       end
     end))
     row:SetScript("OnEnter", Guard(function(self)
@@ -239,6 +242,9 @@ local function NewList(parent, spec)
   end
 
   function list:Place(anchorFrame, x0, y0)
+    self.anchor = anchorFrame
+    head:ClearAllPoints()
+    frame:ClearAllPoints()
     head:SetPoint("TOPLEFT", anchorFrame, "TOPLEFT", x0, y0)
     frame:SetPoint("TOPLEFT", anchorFrame, "TOPLEFT", x0, y0 - ROW_H)
   end
@@ -269,7 +275,7 @@ end
 local function PanelEnv()
   return {
     NewList = NewList,
-    rows = { chars = 19, profs = 21, recipes = 12, pcrafters = 3, precipes = 7 },
+    rows = { chars = 19, guild = 13, profs = 21, recipes = 12, pcrafters = 3, precipes = 7 },
     NewEdit = function(parent)
       local edit = SafeFrame("EditBox", nil, parent, "InputBoxTemplate")
       edit:SetSize(260, 20)
@@ -305,7 +311,7 @@ local function RestorePosition(f)
 end
 
 local TAB_DEFS = {
-  { key = "chars",   label = "TAB_CHARS",   build = function(p) return ns.UI.BuildCharsTab(p, PanelEnv()) end },
+  { key = "chars",   label = "TAB_CHARS",   build = function(p) return ns.UI.BuildGuildTab(p, PanelEnv()) end },
   { key = "profs",   label = "TAB_PROFS",   build = function(p) return ns.UI.BuildProfsTab(p, PanelEnv()) end },
   { key = "recipes", label = "TAB_RECIPES", build = function(p) return ns.UI.BuildRecipesTab(p, PanelEnv()) end },
   { key = "patchnotes", label = "TAB_PATCHNOTES", build = function(panel) return ns.UI.BuildPatchnotes(panel) end },

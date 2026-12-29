@@ -1,5 +1,9 @@
 # Patchnotes
 
+## 0.9.0 (29.12.2026)
+- Neuer Tab "Gilde": Online-Stand, Klassenfilter, Suche.
+- Neues Logo, auch am Minimap-Button.
+
 ## 0.8.9 (29.12.2026)
 - Berufe: Die Übersicht 'Alle Berufe' ist weg, die Liste links reicht.
 

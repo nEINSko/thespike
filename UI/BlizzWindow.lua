@@ -122,13 +122,15 @@ local function NewList(parent, spec)
       row.icon = row:CreateTexture(nil, "ARTWORK")
       row.icon:SetSize(16, 16)
       row.icon:SetPoint("LEFT", row, "LEFT", 6, 0)
-      for i, c in ipairs(list.cols) do row.fs[i] = NewFont(row, "GameFontHighlightSmall", c.justify) end
+      for i, c in ipairs(list.cols) do row.fs[i] = NewFont(row, spec.font or "GameFontHighlightSmall", c.justify) end
       PlaceRow(row)
       row:SetScript("OnClick", Guard(function(self)
         if self.data and not self.data.header and spec.onClick then
           list.selected = self.data.payload
           list.RefreshVisible()
           spec.onClick(self.data)
+        elseif self.data and self.data.header and spec.onHeader then
+          spec.onHeader(self.data)
         end
       end))
       row:SetScript("OnEnter", Guard(function(self)
@@ -153,7 +155,7 @@ local function NewList(parent, spec)
   end
 
   local view = CreateScrollBoxListLinearView()
-  view:SetElementExtent(ROW_H)
+  view:SetElementExtent(spec.rowH or ROW_H)
   view:SetElementFactory(function(factory)
     factory("Button", Guard(Fill))
   end)
@@ -164,6 +166,13 @@ local function NewList(parent, spec)
     if list.box.ForEachFrame then
       list.box:ForEachFrame(function(row) if row.data then Fill(row, row.data) end end)
     end
+  end
+
+  -- Oberkante der Liste (Kopfzeile) neu setzen, z. B. wenn darüber Filterzeilen dazukommen.
+  function list.SetTop(y)
+    list.head:ClearAllPoints()
+    list.head:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+    list.head:SetPoint("RIGHT", parent, "RIGHT", -20, 0)
   end
 
   function list.Layout()
@@ -211,7 +220,7 @@ local function PanelEnv()
 end
 
 local TAB_DEFS = {
-  { key = "chars",   label = "TAB_CHARS",   build = function(p) return UI.BuildCharsTab(p, PanelEnv()) end },
+  { key = "chars",   label = "TAB_CHARS",   build = function(p) return UI.BuildGuildTab(p, PanelEnv()) end },
   { key = "profs",   label = "TAB_PROFS",   build = function(p) return UI.BuildProfsTab(p, PanelEnv()) end },
   { key = "recipes", label = "TAB_RECIPES", build = function(p) return UI.BuildRecipesTab(p, PanelEnv()) end },
   { key = "patchnotes", label = "TAB_PATCHNOTES", build = function(panel) return UI.BuildPatchnotes(panel) end },
