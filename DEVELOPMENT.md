@@ -1,6 +1,6 @@
 # The Spike – Entwicklernotizen
 
-Stand: v0.8.8. Die Spieler-Anleitung steht in der [README.md](README.md).
+Stand: v0.8.9. Die Spieler-Anleitung steht in der [README.md](README.md).
 
 **Grundregel (ab v0.8.8): Das Addon darf nicht stören.** Keine Hooks auf fremde Frames, Tooltips oder Chat (`hooksecurefunc`, `HookScript` auf fremden Frames, `AddTooltipPostCall`, Chatfilter, Events zu Mouseover/Target/Kampflog); nur eigene Frames und eigene Events (Sync, Roster, Berufe). Messungen, die fremde Abläufe berühren, laufen ausschließlich per Schalter (`/spike messen an`, pro Sitzung, nie gespeichert; Standard aus). Jeder Event-Handler läuft in `pcall` (`Core.lua`, `frame:SetScript("OnEvent")`); Fehler gehen nur ins eigene Log, je Event höchstens alle 30 s, nie in den Chat oder in fremde Fehleranzeigen. Der Debug-Abschnitt „Einmischung“ zeigt registrierte Events, Hooks auf Fremdes (Soll: „keine“) und den Messmodus. Die Tests in `tests/mock_measure.lua` (Abschnitt „v0.8.8“) prüfen das; neue Funktionen, die gegen die Regel verstoßen, dürfen nicht ohne Schalter eingebaut werden.
 

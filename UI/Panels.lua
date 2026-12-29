@@ -80,14 +80,16 @@ function UI.CharCounts()
   return c
 end
 
--- Einträge der Berufs-Seitenleiste: "Alle Berufe" + je Beruf (Icon, Name, "N Handwerker", Online-Zahl)
-function UI.ProfSideItems()
-  local items, icons = { { key = "all", label = L.SIDE_ALL_PROFS } }, UI.ProfIcons()
+-- Einträge der Berufs-Seitenleiste: je Beruf (Icon, Name, "N Handwerker", Online-Zahl).
+-- withAll = true (nur Rezepte-Tab): vorn "Alle Berufe" (= Rezepte aller Berufe als Filter).
+function UI.ProfSideItems(withAll)
+  local items, icons = {}, UI.ProfIcons()
+  if withAll then items[1] = { key = "all", label = L.SIDE_ALL_PROFS } end
   for _, prof in ipairs(ns.BuildProfessionIndex()) do
     local on = 0
     for _, it in ipairs(prof.list) do if UI.IsOnlineEntry(it.entry) == true then on = on + 1 end end
     items[#items + 1] = {
-      key = prof.name, label = prof.name, icon = icons[prof.name] and { file = icons[prof.name] } or nil,
+      key = prof.name, label = prof.name, online = on, total = #prof.list, icon = icons[prof.name] and { file = icons[prof.name] } or nil,
       sub = string.format(L.SIDE_CRAFTERS, #prof.list) .. (on > 0 and ("  |cff33ff33" .. on .. " " .. L.ONLINE .. "|r") or ""),
     }
   end
@@ -341,7 +343,7 @@ function UI.BuildRecipesTab(panel, env)
   end
 
   function tab.Refresh()
-    split.side.SetItems(UI.ProfSideItems())
+    split.side.SetItems(UI.ProfSideItems(true))
     tab.profFilter = split.side.selected or "all"
     local rows, count, emptyText = UI.RecipeTabData(tab, edit:GetText() or "")
     tab.list.selected = nil

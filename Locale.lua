@@ -231,9 +231,6 @@ L.OPT_OPEN         = "The Spike öffnen"
 
 -- v0.7.0: Berufe-Kacheln und Berufsansicht
 L.PROFS_EMPTY      = "Noch keine Berufe bekannt. Öffne deine Berufe im Spiel."
-L.TILE_SUB         = "%d Handwerker, %s online"
-L.TILE_NONE_TIP    = "Dazu kennt The Spike noch keinen Handwerker."
-L.PV_BACK          = "Zurück"
 L.PV_ONLINE_ONLY   = "Nur online"
 L.PV_ONLINE_TIP    = "Zeigt nur Handwerker und Rezepte mit Spielern, die gerade online sind."
 L.PV_NO_CRAFTERS   = "Kein Handwerker bekannt. Solche Chars erscheinen, sobald jemand den Beruf kann."

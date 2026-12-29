@@ -227,17 +227,16 @@ check(cl.rows[1].data == cl.data[64 - #cl.rows + 1], "Zeilen zeigen Offset")
 
 -- Berufe-Tab
 ns.ShowWindow("profs")
-local pd = w.tabs[2].ui.entries
-check(#pd >= 2 and pd[1].name and pd[1].total >= pd[2].total, "Berufe: Kacheln nach Handwerker-Zahl")
+check(w.tabs[2].ui.pv:IsShown() and w.tabs[2].ui.curProf, "Berufe: öffnet direkt einen Beruf")
 
 -- v0.6.0: Seitenleiste, Zeitformat, Zahnrad, Einstellungen
 do
   local pt = w.tabs[2].ui
-  check(#pt.side.items == 1 + 2, "Berufe-Seitenleiste: Alle + 2 Berufe, ist " .. #pt.side.items)
-  check(pt.side.items[1].key == "all", "Eintrag 'Alle Berufe' oben")
+  check(#pt.side.items == 2, "Berufe-Seitenleiste: nur die 2 Berufe, ist " .. #pt.side.items)
+  for _, it in ipairs(pt.side.items) do check(it.key ~= "all" and it.label ~= "Alle Berufe", "keine 'Alle Berufe'-Zeile in der Berufe-Leiste") end
   pt.side.Select("Verzauberkunst")
   check(pt.pv:IsShown() and pt.curProf == "Verzauberkunst" and #pt.crafterList.data >= 1, "Berufswahl zeigt Berufsansicht")
-  pt.side.Select("all") check(pt.ov:IsShown() and not pt.pv:IsShown() and #pt.entries >= 2, "Alle Berufe zeigt Kacheln")
+  pt.Refresh() check(pt.curProf == "Verzauberkunst", "Refresh behält den zuletzt gewählten Beruf")
   local ct = w.tabs[1].ui
   ns.ShowWindow("chars")
   check(#ct.side.items == 4 and ct.side.items[1].count == #ns.GetAllChars(), "Chars-Seitenleiste mit Zähler")
@@ -384,9 +383,9 @@ for _, r in ipairs(cl3.box.rows) do if r.data.payload == "Realm-Bob" then warrRo
 check(warrRow and warrRow.data.icon == nil, "kein Atlas -> kein Icon (Klassenfarbe)")
 for _, k in ipairs({ "profs", "recipes", "chars" }) do n3.ShowWindow(k) check(bw.activeKey == k, "Blizzard Tab " .. k) end
 n3.ShowWindow("profs")
-local pr = bw.tabs[2].ui.entries
+local pr = bw.tabs[2].ui.side.items
 local hasIc = false
-for _, e in ipairs(pr) do if e.icon == 136249 then hasIc = true end end
+for _, e in ipairs(pr) do if e.icon and e.icon.file == 136249 then hasIc = true end end
 check(hasIc, "Berufs-Icon aus GetProfessionInfo-Wert")
 n3.ShowWindow("recipes", "leinen")
 local rt3 = bw.tabs[3].ui
@@ -1362,41 +1361,20 @@ do
   local win = n.Blizz.Peek() or n.Flat.Peek()
   local pt
   for _, t in ipairs(win.tabs) do if t.key == "profs" then pt = t.ui end end
-  check(pt and pt.ov and pt.pv, "v0.7: Berufe-Tab mit Übersicht und Berufsansicht")
-  check(pt.ov:IsShown() and not pt.pv:IsShown(), "v0.7: Start = Kachelübersicht")
-
-  -- Sortierung + Ausgrauen
-  local e = pt.entries
-  check(e[1].name == "Schneiderei" and e[1].total == 3 and e[1].online == 2, "Kacheln: Schneiderei vorn, 3 Handwerker, 2 online")
-  for i = 2, #e do check(e[i - 1].total >= e[i].total, "Kacheln absteigend sortiert " .. i) end
-  local kochen, alch
-  for _, x in ipairs(e) do if x.name == "Kochen" then kochen = x elseif x.name == "Alchemie" then alch = x end end
-  check(kochen and kochen.total == 1 and alch and alch.total == 1, "Kochen/Alchemie je 1")
-  check(pt.tiles[1].enabled and pt.tiles[1].sub:GetText():find("3 Handwerker, |cffffd1002|r online", 1, true), "Kachel: N Handwerker, Online-Zahl in Gold")
-  -- Beruf ohne Handwerker (nur im Katalog bekannt): ausgegraut
-  db.catalog.Verzauberkunst = { [1] = { name = "V1", t = 1 } }
-  pt.Refresh()
-  local vk
-  for i, x in ipairs(pt.entries) do if x.name == "Verzauberkunst" then vk = i end end
-  check(vk == #pt.entries and pt.entries[vk].total == 0 and not pt.tiles[vk].enabled and pt.tiles[vk].name:GetText():find("808080", 1, true), "Beruf ohne Handwerker: am Ende, ausgegraut")
-  pt.tiles[vk]._scripts.OnClick(pt.tiles[vk])
-  check(pt.ov:IsShown(), "Klick auf ausgegraute Kachel wählt nichts")
-  db.catalog.Verzauberkunst = nil
-
-  -- Spaltenzahl nach Breite
-  for _, c in ipairs({ { 600, 2 }, { 860, 3 }, { 1300, 5 } }) do
-    pt.Refresh() pt.Layout(c[1])
-    check(pt.cols == c[2], "Kachelraster bei " .. c[1] .. " px: " .. c[2] .. " Spalten, ist " .. tostring(pt.cols))
-  end
-  check(n.UI.GridColumns(10) == 2, "mindestens 2 Spalten")
-
-  -- Klick Kachel <-> Seitenleiste
-  pt.Layout(860)
-  pt.tiles[1]._scripts.OnClick(pt.tiles[1])
-  check(pt.side.selected == "Schneiderei" and pt.curProf == "Schneiderei" and pt.pv:IsShown() and not pt.ov:IsShown(), "Kachelklick = Seitenleiste synchron")
+  check(pt and pt.pv and not pt.ov and not pt.back and not pt.tiles, "v0.8.9: Berufe-Tab ohne Übersicht/Kacheln/Zurück-Knopf")
+  -- Standard: Beruf mit den meisten Online-Handwerkern (Schneiderei: 2 online)
+  check(pt.pv:IsShown() and pt.side.selected == "Schneiderei" and pt.curProf == "Schneiderei", "Start = Schneiderei (meiste Online-Handwerker), ist " .. tostring(pt.curProf))
+  check(#pt.side.items == 3, "Seitenleiste: nur Berufe (3), ist " .. #pt.side.items)
+  for _, it in ipairs(pt.side.items) do check(it.key ~= "all" and it.label ~= "Alle Berufe", "keine 'Alle Berufe'-Zeile: " .. tostring(it.label)) end
+  check(not pt.empty:IsShown(), "mit Berufen: kein Leersatz")
   check(pt.crumb:GetText():find("Berufe", 1, true) and pt.crumb:GetText():find("Schneiderei", 1, true) and pt.crumb:GetText():find(">", 1, true), "Breadcrumb 'Berufe > Schneiderei'")
-  pt.back._scripts.OnClick(pt.back)
-  check(pt.side.selected == "all" and pt.ov:IsShown(), "Zurück: Seitenleiste 'Alle Berufe', Kacheln")
+  -- Der Rezepte-Tab behält seine "Alle Berufe"-Filterzeile (Suche über alle Berufe)
+  local rt2
+  for _, t in ipairs(win.tabs) do if t.key == "recipes" then rt2 = t.ui end end
+  check(rt2 and rt2.Refresh, "Rezepte-Tab da") rt2.Refresh()
+  check(rt2.side.items[1].key == "all", "Rezepte-Tab: Filter 'Alle Berufe' bleibt")
+  -- Fensterbreiten ohne Fehler
+  for _, wpx in ipairs({ 600, 860, 1300 }) do pt.Layout(wpx) end
   pt.side.Select("Kochen")
   check(pt.curProf == "Kochen" and pt.pv:IsShown(), "Seitenleistenklick öffnet Berufsansicht")
   pt.side.Select("Schneiderei")
@@ -1476,12 +1454,6 @@ do
   C_TradeSkillUI = nil
 
   -- Fehlende Icons: Initialbuchstabe
-  pt.side.Select("all")
-  local kt
-  for i, x in ipairs(pt.entries) do if x.name == "Kochen" then kt = pt.tiles[i] end end
-  check(kt and not kt.icon:IsShown() and kt.letter:IsShown() and kt.letter:GetText() == "K", "Beruf ohne Icon: Buchstabe 'K'")
-  check(n.UI.Initial("Äxte") == "Ä" and n.UI.Initial("") == "?", "Initial UTF-8 und Leerwert")
-  check(pt.tiles[1].icon:IsShown() and not pt.tiles[1].letter:IsShown(), "Beruf mit Icon: Symbol statt Buchstabe")
 
   -- Online-Punkt-Zustände
   check(n.UI.OnlineDot(true):find("33ff33") and n.UI.OnlineDot(false):find("808080") and n.UI.OnlineDot(nil):find("4d4d4d"), "Online-Punkt: online / offline / unbekannt")
@@ -1517,9 +1489,8 @@ do
   local pe
   for _, t in ipairs(we.tabs) do if t.key == "profs" then pe = t.ui end end
   pe.Refresh()
-  check(#pe.entries == 0 and pe.ovEmpty:IsShown() and pe.ovEmpty:GetText():find("Noch keine Berufe bekannt", 1, true), "leere DB: Leersatz statt Kacheln")
+  check(#pe.side.items == 0 and pe.empty:IsShown() and not pe.pv:IsShown() and pe.empty:GetText():find("Noch keine Berufe bekannt", 1, true), "leere DB: Leersatz, keine Berufsansicht")
   pe.Layout(600) pe.Layout(1300)
-  check(#pe.tiles == 0, "leere DB: keine Kacheln")
   pe.ShowProf("Unbekannt")
   check(pe.crafterEmpty:IsShown() and pe.recipeEmpty:IsShown(), "leere Berufsansicht: Leersätze")
 end

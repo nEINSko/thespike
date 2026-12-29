@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.8.9", date = "29.12.2026", items = {
+    "Berufe: Die Übersicht 'Alle Berufe' ist weg, die Liste links reicht.",
+  } },
   { version = "0.8.8", date = "29.12.2026", items = {
     "Das Addon greift nicht mehr in Tooltips und Chat anderer Addons ein.",
   } },

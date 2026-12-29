@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.8.9 (29.12.2026)
+- Berufe: Die Übersicht 'Alle Berufe' ist weg, die Liste links reicht.
+
 ## 0.8.8 (29.12.2026)
 - Das Addon greift nicht mehr in Tooltips und Chat anderer Addons ein.
 
