@@ -14,7 +14,8 @@ local WIN_NAME = "TheSpikeBlizzFrame"
 local DEF_W, DEF_H = 860, 580
 local MIN_W, MIN_H, MAX_W, MAX_H = 600, 380, 1300, 900
 local ROW_H = 20
-local FOOT_H = 50
+local FOOT_H = 40
+local TITLE_H = 24
 local TONE_INSET = { 0.14, 0.13, 0.12, 0.70 }
 
 local Blizz = {}
@@ -82,8 +83,15 @@ local function NewList(parent, spec)
     if type(w) ~= "number" or w < 100 then w = 600 end
     local xs, ws, x = {}, {}, 28 -- 28 px links für das Icon
     local avail = w - 28
+    local sumMin, sumW = 0, 0
     for i, c in ipairs(list.cols) do
-      ws[i] = math.floor(avail * c.weight / totalWeight)
+      ws[i] = math.max(c.min or 0, math.floor(avail * c.weight / totalWeight))
+      sumW = sumW + ws[i]
+    end
+    if sumW > avail and sumW > 0 then -- zu schmal: proportional kürzen (nie über den Rand)
+      for i in ipairs(list.cols) do ws[i] = math.floor(ws[i] * avail / sumW) end
+    end
+    for i in ipairs(list.cols) do
       xs[i] = x
       x = x + ws[i]
     end
@@ -180,119 +188,32 @@ local function NewList(parent, spec)
   return list
 end
 
--- ---------------------------------------------------------------- Tabs (Inhalt)
-local function BuildCharsTab(panel)
-  local tab = {}
-  tab.list = NewList(panel, { columns = {
-    { weight = 12, title = L.COL_NAME }, { weight = 11, title = L.COL_REALM }, { weight = 10, title = L.COL_CLASS },
-    { weight = 5, title = L.COL_LEVEL, justify = "CENTER" }, { weight = 12, title = L.COL_GUILD },
-    { weight = 28, title = L.COL_PROFS }, { weight = 11, title = L.COL_UPDATED }, { weight = 9, title = L.COL_SOURCE },
-  }, onEnter = function(row, d) UI.ShowCharTooltip(row, d) end })
-  tab.empty = NewFont(panel, "GameFontDisable", "CENTER")
-  tab.empty:SetPoint("CENTER", panel, "CENTER", 0, 0)
-  tab.empty:SetText(L.NO_CHARS)
-  function tab.Refresh()
-    local rows = UI.CharRows()
-    tab.list:SetData(rows)
-    tab.empty:SetShown(#rows == 0)
-    if win then win.footerText:SetText(string.format(L.CHARS_COUNT, #rows)) end
-  end
-  return tab
-end
 
-local function BuildProfsTab(panel)
-  local tab = {}
-  tab.list = NewList(panel, { columns = {
-    { weight = 36, title = L.COL_PROFESSION .. " / " .. L.COL_CHAR }, { weight = 24, title = L.COL_REALM },
-    { weight = 20, title = L.COL_SKILL }, { weight = 20, title = L.COL_RECIPES },
-  } })
-  tab.empty = NewFont(panel, "GameFontDisable", "CENTER")
-  tab.empty:SetPoint("CENTER", panel, "CENTER", 0, 0)
-  tab.empty:SetText(L.NO_PROFS)
-  function tab.Refresh()
-    local rows = UI.ProfRows()
-    tab.list:SetData(rows)
-    tab.empty:SetShown(#rows == 0)
-    if win then win.footerText:SetText("") end
-  end
-  return tab
-end
-
-local function BuildRecipesTab(panel)
-  local tab = {}
-  local DETAIL_H = 100
-
-  local edit = CreateFrame("EditBox", nil, panel, "SearchBoxTemplate")
-  edit:SetSize(280, 20)
-  edit:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -2)
-  if edit.SetAutoFocus then edit:SetAutoFocus(false) end
-  if edit.SetMaxLetters then edit:SetMaxLetters(60) end
-  if type(edit.Instructions) == "table" and edit.Instructions.SetText then edit.Instructions:SetText(L.SEARCH_HINT) end
-  tab.edit = edit
-  tab.count = NewFont(panel, "GameFontDisableSmall", "RIGHT")
-  tab.count:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -24, -6)
-  tab.count:SetWidth(150)
-
-  local detail = CreateFrame("Frame", nil, panel)
-  detail:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 0, 0)
-  detail:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -20, 0)
-  detail:SetHeight(DETAIL_H)
-  local dbg = detail:CreateTexture(nil, "BACKGROUND")
-  dbg:SetAllPoints(detail)
-  SetColor(dbg, 0, 0, 0, 0.35)
-  tab.detailTitle = NewFont(detail, "GameFontNormal")
-  tab.detailTitle:SetPoint("TOPLEFT", detail, "TOPLEFT", 10, -8)
-  tab.detailTitle:SetPoint("RIGHT", detail, "RIGHT", -10, 0)
-  tab.detailText = NewFont(detail, "GameFontHighlightSmall")
-  tab.detailText:SetPoint("TOPLEFT", detail, "TOPLEFT", 10, -28)
-  tab.detailText:SetPoint("BOTTOMRIGHT", detail, "BOTTOMRIGHT", -10, 6)
-  if tab.detailText.SetWordWrap then pcall(tab.detailText.SetWordWrap, tab.detailText, true) end
-  if tab.detailText.SetJustifyV then tab.detailText:SetJustifyV("TOP") end
-
-  tab.list = NewList(panel, {
-    top = -28, bottom = DETAIL_H + 4,
-    columns = { { weight = 38, title = L.COL_RECIPE }, { weight = 20, title = L.COL_PROFESSION }, { weight = 42, title = L.COL_CRAFTERS } },
-    onClick = function(d) tab.ShowDetail(d.recipe) end,
-    onEnter = function(row, d) UI.ShowRecipeTooltip(row, d.recipe) end,
-  })
-  tab.empty = NewFont(panel, "GameFontDisable", "CENTER")
-  tab.empty:SetPoint("CENTER", panel, "CENTER", 0, 40)
-
-  function tab.ShowDetail(g)
-    local title, text, crafters = UI.RecipeDetail(g)
-    tab.detailTitle:SetText(title)
-    tab.detailText:SetText(text)
-    UI.SetAskButtons(tab, g, crafters)
-  end
-
-  function tab.Refresh()
-    local rows, count, emptyText = UI.RecipeTabData(tab, edit:GetText() or "")
-    tab.list.selected = nil
-    tab.list:SetData(rows)
-    tab.ShowDetail(nil)
-    tab.count:SetText(count)
-    tab.empty:SetShown(#rows == 0)
-    tab.empty:SetText(emptyText)
-    tab.note:SetShown(tab.gaps)
-    if win then win.footerText:SetText("") end
-  end
-
-  UI.AttachRecipeExtras(tab, panel, detail, function(cb, note)
-    cb:SetPoint("TOPLEFT", edit, "TOPRIGHT", 12, 1)
-    note:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 10, 6)
-  end)
-
-  local function OnText() if win and win.shown then tab.Refresh() end end
-  if edit.HookScript then edit:HookScript("OnTextChanged", Guard(OnText))
-  else edit:SetScript("OnTextChanged", Guard(OnText)) end
-  edit:SetScript("OnEscapePressed", Guard(function(self) if self.ClearFocus then self:ClearFocus() end end))
-  return tab
+local function PanelEnv()
+  return {
+    NewList = NewList,
+    NewEdit = function(parent)
+      local edit = CreateFrame("EditBox", nil, parent, "SearchBoxTemplate")
+      edit:SetSize(280, 20)
+      edit:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -2)
+      if edit.SetAutoFocus then edit:SetAutoFocus(false) end
+      if edit.SetMaxLetters then edit:SetMaxLetters(60) end
+      if type(edit.Instructions) == "table" and edit.Instructions.SetText then edit.Instructions:SetText(L.SEARCH_HINT) end
+      edit:SetScript("OnEscapePressed", Guard(function(self) if self.ClearFocus then self:ClearFocus() end end))
+      return edit
+    end,
+    HookText = function(edit, fn)
+      if edit.HookScript then edit:HookScript("OnTextChanged", Guard(fn))
+      else edit:SetScript("OnTextChanged", Guard(fn)) end
+    end,
+    IsOpen = function() return win and win.shown end,
+  }
 end
 
 local TAB_DEFS = {
-  { key = "chars",   label = "TAB_CHARS",   build = BuildCharsTab },
-  { key = "profs",   label = "TAB_PROFS",   build = BuildProfsTab },
-  { key = "recipes", label = "TAB_RECIPES", build = BuildRecipesTab },
+  { key = "chars",   label = "TAB_CHARS",   build = function(p) return UI.BuildCharsTab(p, PanelEnv()) end },
+  { key = "profs",   label = "TAB_PROFS",   build = function(p) return UI.BuildProfsTab(p, PanelEnv()) end },
+  { key = "recipes", label = "TAB_RECIPES", build = function(p) return UI.BuildRecipesTab(p, PanelEnv()) end },
   { key = "patchnotes", label = "TAB_PATCHNOTES", build = function(panel) return UI.BuildPatchnotes(panel) end },
 }
 
@@ -321,6 +242,7 @@ end
 local function SelectTab(key)
   if not win then return end
   win.activeKey = key
+  if win.CloseSettings then win.CloseSettings() end
   if key == "patchnotes" and ns.Patchnotes then ns.Patchnotes.MarkSeen() end
   for i, t in ipairs(win.tabs) do
     local active = (t.key == key)
@@ -380,6 +302,16 @@ local function Build()
 
   local inset = type(f.Inset) == "table" and f.Inset or f
   f.inset = inset
+  -- Leeres Band unter der Titelleiste: ButtonFrameTemplate verankert das Inset oben mit großem Abstand
+  -- (Platz für Portrait/Kopfband, ca. 60 px). Wir haben beides ausgeblendet, das Inset blieb aber dort
+  -- hängen. Darum hier direkt unter die Titelleiste ziehen; Suchfeld/Zähler nutzen den Platz im Tab.
+  if inset ~= f and inset.ClearAllPoints then
+    pcall(function()
+      inset:ClearAllPoints()
+      inset:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -TITLE_H)
+      inset:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -4, 4)
+    end)
+  end
   -- Tönung per Wash-Textur
   local wash = inset:CreateTexture(nil, "BACKGROUND", nil, 1)
   wash:SetAllPoints(inset)
@@ -390,57 +322,25 @@ local function Build()
   content:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -6, 6 + FOOT_H)
   f.content = content
 
-  -- Fußzeile mit kleinem Optionsbereich: Fensterstil
-  f.footerText = NewFont(f, "GameFontDisableSmall")
-  f.footerText:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 10, 8)
-  local cb = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-  cb:SetSize(22, 22)
-  cb:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -150, 4)
-  cb:SetChecked(false)
-  cb:SetScript("OnClick", Guard(function() ns.SetStyle("flat") end))
-  local cbText = NewFont(f, "GameFontNormalSmall")
-  cbText:SetPoint("LEFT", cb, "RIGHT", 2, 0)
-  cbText:SetText(L.STYLE_USE_FLAT)
-  f.styleCheck = cb
-
-  -- Sync-Zeile: Statustext, Schalter "Sync aktiv", Button "Jetzt abgleichen"
+  -- Fußzeile, EINE Reihe: links Status, rechts "Jetzt abgleichen" und Zahnrad
   f.syncText = NewFont(f, "GameFontHighlightSmall")
-  f.syncText:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 10, 32)
-  local sc = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-  sc:SetSize(22, 22)
-  sc:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -250, 28)
-  sc:SetScript("OnClick", Guard(function(self) if ns.Sync then ns.Sync.SetEnabled(self:GetChecked() and true or false) end end))
-  local scText = NewFont(f, "GameFontNormalSmall")
-  scText:SetPoint("LEFT", sc, "RIGHT", 2, 0)
-  scText:SetText(L.SYNC_CHECK)
-  f.syncCheck = sc
+  f.syncText:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 12, 14)
   local sb = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
   sb:SetSize(130, 22)
-  sb:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 28)
+  sb:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -40, 10)
   sb:SetText(L.SYNC_BUTTON)
   sb:SetScript("OnClick", Guard(function() if ns.Sync then ns.Sync.SyncNow() end end))
   f.syncButton = sb
-  local qc = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-  qc:SetSize(22, 22)
-  qc:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -380, 28)
-  qc:SetScript("OnClick", Guard(function(self) ns.SetQuiet(self:GetChecked() and true or false) end))
-  local qcText = NewFont(f, "GameFontNormalSmall")
-  qcText:SetPoint("LEFT", qc, "RIGHT", 2, 0)
-  qcText:SetText(L.QUIET_CHECK)
-  f.quietCheck = qc
-  local lb = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-  lb:SetSize(80, 18)
-  lb:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 6)
-  lb:SetText(L.LOG_BUTTON)
-  lb:SetScript("OnClick", Guard(function() ns.ShowLogWindow() end))
-  f.logButton = lb
+  f.syncText:SetPoint("RIGHT", sb, "LEFT", -10, 0)
+  f.footerText = f.syncText
   function f.RefreshSync()
-    f.quietCheck:SetChecked(ns.Quiet())
     f.syncText:SetText(UI.SyncStatusText())
-    f.syncCheck:SetChecked(ns.Sync and ns.Sync.Enabled() or false)
   end
 
   f.tabs = {}
+  f.activeKey = f.activeKey or "chars"
+  UI.AttachSettings(f, content, { Select = function(key) SelectTab(key) end })
+  f.gear:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 8)
   for i, def in ipairs(TAB_DEFS) do
     local panel = CreateFrame("Frame", nil, content)
     panel:SetAllPoints(content)
@@ -470,15 +370,16 @@ local function Build()
   f.grip = grip
 
   local function Relayout()
+    local w = f:GetWidth()
     for _, t in ipairs(f.tabs) do
-      if t.ui.list and t.ui.list.Layout then t.ui.list.Layout() end
-      if t.ui.Layout then t.ui.Layout() end
+      if t.ui.Layout then t.ui.Layout(w)
+      elseif t.ui.list and t.ui.list.Layout then t.ui.list.Layout() end
     end
   end
   f:SetScript("OnSizeChanged", Guard(Relayout))
   f:SetScript("OnShow", Guard(function(self)
     self.shown = true
-    self.styleCheck:SetChecked(false)
+    Relayout()
     SelectTab(self.activeKey or "chars")
   end))
   f:SetScript("OnHide", Guard(function(self)
@@ -494,6 +395,7 @@ local function Build()
     if not found then table.insert(UISpecialFrames, WIN_NAME) end
   end
   f:Hide()
+  if f.SetScale then pcall(f.SetScale, f, ns.GetScale()) end
   return f
 end
 
@@ -524,7 +426,13 @@ function Blizz.Show(tabKey, search)
 end
 
 function Blizz.Refresh()
-  if win and win:IsShown() then SelectTab(win.activeKey or "chars") end
+  if not (win and win:IsShown()) then return end
+  if win.settingsOn then
+    win.settings.Refresh()
+    win.RefreshSync()
+  else
+    SelectTab(win.activeKey or "chars")
+  end
 end
 
 function Blizz.Peek() return win end

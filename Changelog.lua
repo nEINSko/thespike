@@ -4,6 +4,11 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.6.0", date = "29.12.2026", items = {
+    "Neu: Seitenleiste in den Tabs (Berufe, Rezepte, Filter bei den Chars).",
+    "Neu: Einstellungen über das Zahnrad unten rechts, auch Fenstergröße.",
+    "Chars-Tabelle übersichtlicher, Fußzeile nur noch eine Reihe.",
+  } },
   { version = "0.5.6", date = "29.12.2026", items = {
     "Behoben: Mitglieder erschienen doppelt in der Liste.",
   } },

@@ -109,6 +109,14 @@ function ns.SetStyle(style)
   return true
 end
 
+-- Fenster-Skalierung (80-130 %) auf offene und künftige Fenster anwenden.
+function ns.ApplyScale()
+  local sc = ns.GetScale()
+  for _, w in ipairs({ ns.Blizz and ns.Blizz.Peek() or false, ns.Flat and ns.Flat.Peek() or false }) do
+    if w and w.SetScale then pcall(w.SetScale, w, sc) end
+  end
+end
+
 function ns.ResetWindowPlace()
   local s = ns.Settings()
   s.window = nil

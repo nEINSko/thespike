@@ -186,8 +186,8 @@ check(own == 1 and guild == 1, "GetAllChars: 1 own + 1 guild, ist " .. own .. "/
 local rows = on(B, B.ns.UI.CharRows)
 local found
 for _, r in ipairs(rows) do if r.entry.source == "guild" then found = r end end
-check(found and #found.cols == 8 and found.cols[8]:find("Anna"), "Zeile fremder Char hat Quelle 'von Anna'")
-check(found and found.cols[7]:find("gerade") or found.cols[7]:find("vor"), "Alter in Zeile")
+check(found and #found.cols == 5 and found.cols[5] == "Gilde", "Zeile fremder Char: Quelle Gilde")
+check(found and found.cols[4]:find("gerade") or found.cols[4]:find("vor"), "Alter in Zeile")
 local idx = on(B, B.ns.BuildRecipeIndex)
 local hits = on(B, B.ns.SearchRecipes, idx, "Zauber10")
 local viaGuild = false
@@ -195,10 +195,10 @@ for _, g in ipairs(hits or {}) do for _, ch in ipairs(g.chars) do if ch.entry.so
 check(viaGuild, "Rezeptsuche findet Rezepte fremder Chars")
 on(B, B.slash, "sync") on(B, B.slash, "debug")
 local txt = table.concat(CHAT, "\n")
-check(txt:find("Sync: %d+ Mitglied", 1) and txt:find("mit The Spike", 1, true), "/spike sync zeigt Statuszeile")
+check(txt:find("Abgleich an.-%d+ Mitglied", 1) and txt:find("mit The Spike", 1, true), "/spike sync zeigt Statuszeile")
 check(txt:find("registriert: ja"), "/spike debug: Prefix registriert")
-check(on(B, B.ns.Sync.StatusLine):find("Chars"), "StatusLine")
-check(on(B, B.ns.Sync.FormatAge, os.time() - 7200):find("2 h"), "Alter 'vor 2 h'")
+check(on(B, B.ns.Sync.StatusLine):find("Abgleich"), "StatusLine")
+check(on(B, B.ns.Sync.FormatAge, os.time() - 7200):find("2 Std"), "Alter vor 2 Std.")
 
 -- ---------------------------------------------------------------- Änderung bei A, ohne Änderung kein Verkehr
 local sentBefore = A.sent
@@ -517,13 +517,14 @@ do
   S.state.peers = { ["Dingo Tx"] = { heard = os.time() } }
   S.state.lastExchange = os.time() - 90
   local line = on(K, S.StatusLine)
-  check(line == "Sync: 1 Mitglied mit The Spike · 2 Chars · zuletzt vor 1 min", "Statuszeile 1 Mitglied/2 Chars: " .. tostring(line))
+  check(line == "Abgleich an · 1 Mitglied mit The Spike · zuletzt vor 1 Min.", "Statuszeile 1 Mitglied/2 Chars: " .. tostring(line))
   on(K, function() K.db.chars["Forever-Klausi Zweit"] = { class = "MAGE", level = 5, professions = {}, recipes = {}, updated = os.time() } end)
   S.state.peers["Anna"] = { heard = os.time() }
   line = on(K, S.StatusLine)
-  check(line:find("2 Mitglieder mit The Spike", 1, true) and line:find("3 Chars", 1, true), "Statuszeile Plural: " .. tostring(line))
+  check(line:find("2 Mitglieder mit The Spike", 1, true), "Statuszeile Plural: " .. tostring(line))
   on(K, function() K.db.chars["Forever-Klausi Zweit"] = nil K.db.guild[S.GuildName()]["Forever-Klausi Heal"] = nil end)
-  check(on(K, S.StatusLine):find("1 Char ", 1, true), "Statuszeile 1 Char")
+  S.state.peers["Anna"] = nil
+  check(on(K, S.StatusLine):find("1 Mitglied", 1, true), "Statuszeile 1 Mitglied")
   S.state.lastExchange = nil
   check(on(K, S.StatusLine):find("zuletzt", 1, true) == nil, "ohne Austausch kein 'zuletzt'")
 

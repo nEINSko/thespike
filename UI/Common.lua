@@ -28,14 +28,13 @@ function UI.NewFont(parent, template, justify)
   return fs
 end
 
+-- Klassenfarbe zentral über ns.ClassColor (Schamane aufgehellt); sonst Original-colorStr des Spiels.
 function UI.ClassColored(token, text)
   local col = RAID_CLASS_COLORS and token and RAID_CLASS_COLORS[token]
-  if col then
-    local hex = col.colorStr
-    if not hex and col.r then
-      hex = string.format("ff%02x%02x%02x", math.floor(col.r * 255 + 0.5), math.floor(col.g * 255 + 0.5), math.floor(col.b * 255 + 0.5))
-    end
-    if hex then return "|c" .. hex .. text .. "|r" end
+  if col and col.colorStr and token ~= "SHAMAN" then return "|c" .. col.colorStr .. text .. "|r" end
+  local r, g, b = ns.ClassColor(token)
+  if r then
+    return string.format("|cff%02x%02x%02x%s|r", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5), text)
   end
   return text
 end
@@ -47,11 +46,7 @@ function UI.ClassName(token)
   return token:sub(1, 1) .. token:sub(2):lower()
 end
 
-function UI.FormatTime(t)
-  if not t then return L.NEVER end
-  local ok, s = pcall(date, "%d.%m.%y %H:%M", t)
-  return ok and s or L.NEVER
-end
+function UI.FormatTime(t) return ns.RelTime(t) end
 
 -- Klassen-Icon nur, wenn der Atlas "classicon-<klasse>" existiert, sonst nil (dann Klassenfarbe im Text).
 local atlasCache = {}
@@ -104,47 +99,71 @@ function UI.SourceText(e)
   return L.SRC_OWN
 end
 
+-- Online-Zustand: true / false / nil (siehe UI.IsOnlineEntry in Panels.lua)
+
 function UI.CharName(e, name)
   local txt = UI.ClassColored(e.c.class, name)
   if e.source == "guild" then
-    if ns.Sync and ns.Sync.IsOnline(name) then txt = txt .. " |cff33ff33*|r" end
+    local on = ns.Sync and ns.Sync.IsOnline(name)
+    txt = (on and "|cff33ff33\226\128\162|r " or "|cff808080\226\128\162|r ") .. txt
   end
   return txt
 end
 
-function UI.CharRows()
+local MAX_PROF_CELL = 3
+-- Berufszelle: "Icon 300" je Beruf (ohne Icon: Name), ab dem 4. "+N"
+function UI.ProfCell(c)
+  local parts, list = {}, c.professions or {}
+  if #list == 0 then return "|cff808080" .. L.NO_PROF .. "|r" end
+  local icons = UI.ProfIcons()
+  for i, p in ipairs(list) do
+    if i > MAX_PROF_CELL then parts[#parts + 1] = "|cff999999" .. string.format(L.PROFS_MORE, #list - MAX_PROF_CELL) .. "|r" break end
+    local ic = icons[p.name]
+    parts[#parts + 1] = (ic and ("|T" .. tostring(ic) .. ":14|t") or tostring(p.name)) .. " " .. tostring(p.skill or 0)
+  end
+  return table.concat(parts, "  ")
+end
+
+-- filter: "all" | "online" | "own" | "guild"
+function UI.CharRows(filter)
   local rows = {}
   for _, e in ipairs(ns.GetAllChars()) do
-    local c = e.c
-    local name, realm = ns.SplitKey(e.key)
-    local profs = {}
-    for _, p in ipairs(c.professions or {}) do
-      profs[#profs + 1] = tostring(p.name) .. " " .. tostring(p.skill or 0)
+    local keep = true
+    if filter == "own" then keep = e.source ~= "guild"
+    elseif filter == "guild" then keep = e.source == "guild"
+    elseif filter == "online" then keep = UI.IsOnlineEntry(e) == true end
+    if keep then
+      local c = e.c
+      local name = ns.SplitKey(e.key)
+      local atlas = UI.ClassIcon(c.class)
+      rows[#rows + 1] = { payload = e.source == "guild" and (e.key .. "\1guild") or e.key, entry = e, icon = atlas and { atlas = atlas } or nil, cols = {
+        UI.CharName(e, name), tostring(c.level or "?"), UI.ProfCell(c),
+        e.source == "guild" and ns.Sync.FormatAge(e.stamp) or UI.FormatTime(c.updated),
+        e.source == "guild" and L.SRC_GUILD or L.SRC_OWN,
+      } }
     end
-    local atlas = UI.ClassIcon(c.class)
-    rows[#rows + 1] = { payload = e.source == "guild" and (e.key .. "\1guild") or e.key, entry = e, icon = atlas and { atlas = atlas } or nil, cols = {
-      UI.CharName(e, name), realm, UI.ClassColored(c.class, UI.ClassName(c.class)),
-      tostring(c.level or "?"), c.guild or L.NO_GUILD,
-      #profs > 0 and table.concat(profs, ", ") or L.NO_PROF,
-      e.source == "guild" and ns.Sync.FormatAge(e.stamp) or UI.FormatTime(c.updated), UI.SourceText(e),
-    } }
   end
   return rows
 end
 
--- Tooltip für Zeilen mit fremden Daten: "von <Name>, vor 2 h"
+-- Zeilen-Tooltip: Name, Klasse, Realm, Gilde, alle Berufe, Stand und Herkunft
 function UI.ShowCharTooltip(owner, d)
   local e = d and d.entry
   if not (e and GameTooltip) then return end
   GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
   GameTooltip:ClearLines()
-  local name = ns.SplitKey(e.key)
-  GameTooltip:AddLine(name, 1, 1, 1)
+  local name, realm = ns.SplitKey(e.key)
+  GameTooltip:AddLine(UI.ClassColored(e.c.class, name), 1, 1, 1)
+  GameTooltip:AddLine(UI.ClassName(e.c.class), 0.7, 0.7, 0.7)
+  GameTooltip:AddLine(string.format(L.TIP_REALM_GUILD, tostring(realm), e.c.guild or L.NO_GUILD), 0.7, 0.7, 0.7)
+  for _, p in ipairs(e.c.professions or {}) do
+    GameTooltip:AddLine(tostring(p.name) .. " " .. tostring(p.skill or 0), 1, 1, 1)
+  end
   if e.source == "guild" then
     GameTooltip:AddLine(string.format(L.TIP_SYNC_FROM, tostring(e.from or "?"), ns.Sync.FormatAge(e.got or e.stamp)), 0.7, 0.7, 0.7)
     if ns.Sync.IsOnline(name) then GameTooltip:AddLine(string.format(L.TIP_ONLINE, name), 0.2, 1, 0.2) end
   else
-    GameTooltip:AddLine(L.SRC_OWN, 0.7, 0.7, 0.7)
+    GameTooltip:AddLine(string.format(L.TIP_UPDATED, UI.FormatTime(e.c.updated)), 0.7, 0.7, 0.7)
   end
   GameTooltip:Show()
 end
@@ -155,9 +174,10 @@ function UI.SyncStatusText()
   return ""
 end
 
-function UI.ProfRows()
+function UI.ProfRows(filter)
   local rows, icons = {}, UI.ProfIcons()
   for _, prof in ipairs(ns.BuildProfessionIndex()) do
+    if not filter or filter == "all" or prof.name == filter then
     rows[#rows + 1] = { header = true, icon = icons[prof.name] and { file = icons[prof.name] } or nil,
       cols = { "|cffffd100" .. prof.name .. "|r  (" .. #prof.list .. ")", "", "", "" } }
     for _, item in ipairs(prof.list) do
@@ -166,6 +186,7 @@ function UI.ProfRows()
         "   " .. UI.CharName(item.entry, name), realm,
         item.skill .. " / " .. item.max, tostring(ns.CountRecipes(item.entry.c, prof.name)),
       } }
+    end
     end
   end
   return rows
@@ -458,7 +479,10 @@ function UI.BuildPatchnotes(panel)
   tab.collapseAll:SetPoint("TOPLEFT", panel, "TOPLEFT", 130, -4)
   scroll:ClearAllPoints()
   scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -30)
-  scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 4)
+  scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 30)
+  -- Kleiner Debug-Log-Knopf unten (Protokoll steht zusätzlich in den Einstellungen)
+  tab.logButton = UI.MakeButton(panel, L.LOG_BUTTON, 90, 20, function() if ns.ShowLogWindow then ns.ShowLogWindow() end end)
+  tab.logButton:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 6, 4)
 
   -- Plus/Minus: Blizzard-Atlas, nur wenn beide vorhanden; sonst Text [+] / [-]
   local ICONS = { { "Campaign_HeaderIcon_Closed", "Campaign_HeaderIcon_Open" }, { "common-icon-plus", "common-icon-minus" } }

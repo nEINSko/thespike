@@ -20,7 +20,8 @@ out = out_dir / f"{NAME}-{version}.zip"
 
 files = sorted(p for p in ROOT.rglob("*")
                if p.is_file() and p.suffix in {".lua", ".toc", ".md", ".xml"}
-               and not any(part in {"dist", ".git", "tests"} for part in p.relative_to(ROOT).parts))
+               and p.name != "DEVELOPMENT.md"
+               and not any(part in {"dist", ".git", "tests", "tools"} for part in p.relative_to(ROOT).parts))
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for p in files:
         rel = p.relative_to(ROOT).as_posix()

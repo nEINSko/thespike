@@ -166,7 +166,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 16, "TOC hat 16 Lua-Dateien, hat " .. #toc)
+check(#toc == 17, "TOC hat 16 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -219,17 +219,73 @@ for i = 1, 60 do db.chars["Realm-C" .. i] = { class = "MAGE", level = i, profess
 ns.ShowWindow("chars")
 local cl = w.tabs[1].ui.list
 check(#cl.data == 64, "64 Zeilen")
-check(cl.slider._max == 64 - 21, "Slider-Max")
+check(cl.slider._max == 64 - #cl.rows, "Slider-Max")
 cl.rows[1]._scripts.OnMouseWheel(cl.rows[1], -1)
 check(cl.offset == 3, "Mausrad scrollt: " .. cl.offset)
-cl.slider:SetValue(100) check(cl.offset == 43, "Slider klemmt: " .. cl.offset)
-check(cl.rows[1].data == cl.data[44], "Zeilen zeigen Offset")
+cl.slider:SetValue(100) check(cl.offset == 64 - #cl.rows, "Slider klemmt: " .. cl.offset)
+check(cl.rows[1].data == cl.data[64 - #cl.rows + 1], "Zeilen zeigen Offset")
 
 -- Berufe-Tab
 ns.ShowWindow("profs")
 local pd = w.tabs[2].ui.list.data
 check(pd[1].header and pd[1].cols[1]:find("Schneiderei"), "Berufe: Header")
 check(pd[2].cols[3] == "300 / 300", "Berufe: bester zuerst")
+
+-- v0.6.0: Seitenleiste, Zeitformat, Zahnrad, Einstellungen
+do
+  local pt = w.tabs[2].ui
+  check(#pt.side.items == 1 + 2, "Berufe-Seitenleiste: Alle + 2 Berufe, ist " .. #pt.side.items)
+  check(pt.side.items[1].key == "all", "Eintrag 'Alle Berufe' oben")
+  pt.side.Select("Verzauberkunst")
+  check(#pt.list.data == 2 and pt.list.data[1].header, "Berufswahl filtert rechts: " .. #pt.list.data)
+  pt.side.Select("all") check(#pt.list.data > 2, "Alle Berufe zeigt alles")
+  local ct = w.tabs[1].ui
+  ns.ShowWindow("chars")
+  check(#ct.side.items == 4 and ct.side.items[1].count == #ns.GetAllChars(), "Chars-Seitenleiste mit Zähler")
+  ct.side.Select("guild") check(#ct.list.data == 0, "Filter Gilde: leer")
+  ct.side.Select("own") check(#ct.list.data == #ns.GetAllChars(), "Filter Eigene: alle")
+  ct.side.Select("online") check(#ct.list.data <= 1, "Filter Online")
+  ct.side.Select("all")
+  local rtab = w.tabs[3].ui
+  check(rtab.side.items[1].key == "all" and #rtab.side.items == 1 + 2, "Rezepte-Seitenleiste")
+  -- Einklappen bei kleiner Breite
+  ct.Layout(600) check(ct.split.collapsed and not ct.side.frame:IsShown(), "bei 600 px eingeklappt")
+  ct.Layout(860) check(not ct.split.collapsed and ct.side.frame:IsShown(), "bei 860 px sichtbar")
+  ct.Layout(1300) check(not ct.split.collapsed, "bei 1300 px sichtbar")
+  -- Zeitformat-Grenzen
+  local now = 1000000
+  check(ns.RelTime(now - 59, now):find("gerade"), "59 s: gerade eben")
+  check(ns.RelTime(now - 60, now):find("1 Min"), "60 s: 1 Min.")
+  check(ns.RelTime(now - 3599, now):find("59 Min"), "3599 s: 59 Min.")
+  check(ns.RelTime(now - 3 * 3600, now):find("3 Std"), "3 h: Std.")
+  check(ns.RelTime(now - 2 * 86400, now):find("2 Tg"), "2 Tage: Tg.")
+  check(ns.RelTime(now - 14 * 86400, now):find("%d+%.%d+%.%d+"), "14 Tage: Datum")
+  -- Zahnrad
+  local gw = ns.GetWindow()
+  check(gw.gear and not gw.settingsOn and not gw.gear.active, "Zahnrad anfangs aus")
+  gw.gear._scripts.OnClick(gw.gear)
+  check(gw.settingsOn and gw.gear.active and gw.settings.frame:IsShown(), "Zahnrad öffnet + markiert")
+  gw.gear._scripts.OnClick(gw.gear)
+  check(not gw.settingsOn and not gw.gear.active and not gw.settings.frame:IsShown(), "erneuter Klick schließt + entmarkiert")
+  gw.gear._scripts.OnClick(gw.gear)
+  gw.tabs[2].button._scripts.OnClick(gw.tabs[2].button)
+  check(not gw.settingsOn and not gw.gear.active, "Tab-Klick schließt Einstellungen")
+  -- Schalter
+  gw.gear._scripts.OnClick(gw.gear)
+  local sv = gw.settings
+  sv.quiet:SetChecked(false) sv.quiet._scripts.OnClick(sv.quiet) check(ns.Quiet() == false, "Schalter Ruhiger Modus")
+  sv.quiet:SetChecked(true) sv.quiet._scripts.OnClick(sv.quiet) check(ns.Quiet() == true, "Ruhiger Modus wieder an")
+  sv.patchnotes:SetChecked(false) sv.patchnotes._scripts.OnClick(sv.patchnotes)
+  check(ns.ShowPatchnotesOnUpdate() == false, "Patchnotes-Schalter")
+  sv.slider:SetValue(115) check(ns.GetScale() == 1.15, "Skalierung 115 %: " .. ns.GetScale())
+  sv.slider:SetValue(300) check(ns.GetScale() <= 1.3, "Skalierung geklemmt")
+  sv.resetButton._scripts.OnClick(sv.resetButton)
+  check(ns.GetScale() == 1.15 or ns.GetScale() <= 1.3, "erster Klick fragt nur")
+  sv.resetButton._scripts.OnClick(sv.resetButton)
+  check(ns.GetScale() == 1 and ns.ShowPatchnotesOnUpdate() == true and ns.Quiet() == true, "Zurücksetzen")
+  check(#ns.GetAllChars() == 64, "Chars bleiben nach Zurücksetzen")
+  gw.gear._scripts.OnClick(gw.gear)
+end
 
 -- Slash
 SlashCmdList.THESPIKE("find magier")
@@ -327,8 +383,8 @@ check(n3.Flat.Peek().activeKey == "profs", "Tab bleibt beim Wechsel")
 SlashCmdList.THESPIKE("stil blizzard")
 check(n3.ActiveStyle() == "blizzard" and bw:IsShown(), "Stil -> Blizzard")
 SlashCmdList.THESPIKE("stil") SlashCmdList.THESPIKE("reset")
-bw.styleCheck._scripts.OnClick(bw.styleCheck)
-check(n3.ActiveStyle() == "flat", "Checkbox im Blizzard-Fenster schaltet auf einfach")
+bw.gear._scripts.OnClick(bw.gear) check(bw.settingsOn and bw.gear.active, "Zahnrad öffnet Einstellungen") bw.settings.styleButtons.flat._scripts.OnClick(bw.settings.styleButtons.flat)
+check(n3.ActiveStyle() == "flat", "Stilknopf in den Einstellungen schaltet auf einfach")
 
 -- B) ein Template fehlt -> Fallback + eine Chatzeile
 installXML("SearchBoxTemplate")
@@ -572,10 +628,10 @@ CHAT = {} SlashCmdList.THESPIKE("log") check(lw:IsShown(), "/spike log öffnet")
 check(#CHAT == 0, "/spike log schreibt nichts in den Chat")
 -- Knopf im Hauptfenster (Blizzard und einfach)
 nw.ShowWindow()
-check(nw.GetWindow().logButton and nw.GetWindow().quietCheck, "Blizzard-Fenster: Debug-Log-Knopf + Schalter Ruhiger Modus")
-lw:Hide() nw.GetWindow().logButton._scripts.OnClick(nw.GetWindow().logButton) check(lw:IsShown(), "Knopf öffnet Log-Fenster")
+check(nw.GetWindow().gear and nw.GetWindow().settings.logButton, "Blizzard-Fenster: Zahnrad + Protokoll-Knopf in Einstellungen")
+lw:Hide() nw.GetWindow().gear._scripts.OnClick(nw.GetWindow().gear) nw.GetWindow().settings.logButton._scripts.OnClick(nw.GetWindow().settings.logButton) check(lw:IsShown(), "Knopf öffnet Log-Fenster")
 nw.SetStyle("flat")
-check(nw.Flat.Peek().logButton and nw.Flat.Peek().quietCheck, "einfaches Fenster: Debug-Log-Knopf + Schalter")
+check(nw.Flat.Peek().gear and nw.Flat.Peek().settings.logButton, "einfaches Fenster: Zahnrad + Protokoll-Knopf")
 
 -- Ruhiger Modus: Beruf öffnen = keine Chatzeile; Befehle antworten; Fehler = genau eine Zeile
 local nq = fresh()
@@ -1052,7 +1108,7 @@ do
   check(cr[1].online == true and cr[3].online == false, "Online-Status Carl an, Berta aus")
   local rows, _, _ = nil, nil, nil
   local title, text, crafters = n.UI.RecipeDetail(g13)
-  check(text:find("online") and text:find("offline") and text:find("50/300") and text:find("vor 1 h"), "Detail: Status, Skill, Alter")
+  check(text:find("online") and text:find("offline") and text:find("50/300") and text:find("vor 1 Std"), "Detail: Status, Skill, Alter")
   -- Flüstern
   OPENED = {} SENT.n = 0
   check(n.RequestCrafter(cr[1], g13) == "chat", "Anfrage online -> Chat vorbefüllt")

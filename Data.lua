@@ -374,3 +374,68 @@ function ns.BuildGapList(maxCrafters, index)
   end)
   return out
 end
+
+-- ---------------------------------------------------------------- v0.6.0: Zeit und Klassenfarbe (zentral)
+-- Relative Zeit: gerade eben / vor 8 Min. / vor 3 Std. / vor 2 Tg.; ab 14 Tagen Datum TT.MM.JJ.
+function ns.RelTime(t, nowv)
+  local L = ns.L
+  if type(t) ~= "number" then return L.NEVER end
+  local d = (nowv or (time and time()) or 0) - t
+  if d < 60 then return L.AGE_NOW end
+  if d < 3600 then return string.format(L.AGE_MIN, math.floor(d / 60)) end
+  if d < 86400 then return string.format(L.AGE_H, math.floor(d / 3600)) end
+  if d < 14 * 86400 then return string.format(L.AGE_D, math.floor(d / 86400)) end
+  local ok, s = pcall(date, "%d.%m.%y", t)
+  return ok and s or L.NEVER
+end
+
+-- Genaues Datum (für Tooltips)
+function ns.ExactTime(t)
+  local L = ns.L
+  if type(t) ~= "number" then return L.NEVER end
+  local ok, s = pcall(date, "%d.%m.%y %H:%M", t)
+  return ok and s or L.NEVER
+end
+
+-- Klassenfarbe: alle original, nur Schamane (#0070DE, auf Dunkel nur 3,9:1) aufgehellt auf #4DA3FF.
+-- Rückgabe r, g, b oder nil bei unbekannter Klasse.
+function ns.ClassColor(token)
+  if token == "SHAMAN" then return 0x4D / 255, 0xA3 / 255, 1 end
+  local col = RAID_CLASS_COLORS and token and RAID_CLASS_COLORS[token]
+  if col and col.r then return col.r, col.g, col.b end
+  return nil
+end
+
+-- ---------------------------------------------------------------- v0.6.0: Einstellungen
+-- Fenster-Skalierung 0.8 bis 1.3 (Standard 1.0), in 5-%-Schritten.
+function ns.GetScale()
+  local s = tonumber(ns.Settings().scale) or 1
+  return math.max(0.8, math.min(1.3, s))
+end
+
+function ns.SetScale(v)
+  v = math.max(0.8, math.min(1.3, tonumber(v) or 1))
+  v = math.floor(v * 20 + 0.5) / 20
+  ns.Settings().scale = v
+  return v
+end
+
+-- Patchnotes nach einem Update automatisch zeigen (Standard: ja)
+function ns.ShowPatchnotesOnUpdate() return ns.Settings().patchnotesOnUpdate ~= false end
+
+-- Alle Einstellungen auf Standard. Chars, Rezepte und Gilden-Daten bleiben unangetastet.
+function ns.ResetSettings()
+  local db = ns.DB()
+  if not db then return false end
+  local oldStyle = ns.GetStyle and ns.GetStyle() or nil
+  local syncWasOff = ns.Sync and not ns.Sync.Enabled()
+  db.settings = {}
+  db.quiet = true
+  ns.Settings() -- Standardwerte (minimap.angle) wieder anlegen
+  if ns.SetMinimapButtonShown then pcall(ns.SetMinimapButtonShown, true) end
+  if syncWasOff and ns.Sync then pcall(ns.Sync.SetEnabled, true) end
+  if ns.ResetWindowPlace then ns.ResetWindowPlace() end
+  if ns.ApplyScale then ns.ApplyScale() end
+  if oldStyle and oldStyle ~= "blizzard" and ns.SetStyle then ns.SetStyle("blizzard") end
+  return true
+end

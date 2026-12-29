@@ -128,6 +128,7 @@ liefert der Client keinen Link, wird das Rezept übersprungen (`/spike debug` ze
 - `UI/Slash.lua` – Slash-Befehle (`ns.Commands` erweiterbar).
 - `Locale.lua` – alle Texte (Deutsch) in `ns.L`.
 - `Data.lua` – Datenquelle `ns.GetAllChars()` (UI liest nur darüber; später auch fremde Chars), Indizes, Suche, `ns.Settings()`.
+- `UI/Panels.lua` – gemeinsame Tab-Inhalte (Chars, Berufe, Rezepte), Seitenleiste (`UI.NewSidebar`, `UI.NewSplit`), Zahnrad (`UI.NewGear`) und Einstellungen-Ansicht (`UI.BuildSettings`) für beide Fensterstile; Optionen-Eintrag `ns.RegisterBlizzardOptions` (nur wenn API da).
 - `UI/MainWindow.lua` – Fenster, Tabs, eigene Listen (Zeilen-Pool + Slider, keine Blizzard-Scroll-Templates).
 - `UI/Minimap.lua` – Minimap-Button ohne Libs.
 - Später: `Sync.lua` (SendAddonMessage GUILD, ChatThrottleLib, max. 255 Zeichen), Fenster-UI.

@@ -1,5 +1,10 @@
 # Patchnotes
 
+## 0.6.0 (29.12.2026)
+- Neu: Seitenleiste in den Tabs (Berufe, Rezepte, Filter bei den Chars).
+- Neu: Einstellungen über das Zahnrad unten rechts, auch Fenstergröße.
+- Chars-Tabelle übersichtlicher, Fußzeile nur noch eine Reihe.
+
 ## 0.5.6 (29.12.2026)
 - Behoben: Mitglieder erschienen doppelt in der Liste.
 

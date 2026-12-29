@@ -40,7 +40,11 @@ The Spike ist nur für das offizielle WoW Forever getestet.
 
 **Anfragen:** Ist der Handwerker online, flüsterst du ihn mit einer fertigen Vorlage an. Ist er offline, bereitet „Per Post anfragen“ einen höflichen Brief vor. Du schickst ihn selbst ab, es werden nie Gold oder Gegenstände angehängt.
 
-**Fehler melden:** Unten im Fenster gibt es den Knopf „Debug-Log“.
+**Seitenleiste:** In den Tabs Chars, Berufe und Rezepte wählst du links aus (Filter oder Beruf). Bei schmalem Fenster verschwindet sie.
+
+**Einstellungen:** Das Zahnrad unten rechts öffnet sie, ein zweiter Klick oder ein Tab schließt sie. Dort stehen Abgleich, Ruhiger Modus, Minimap-Button, Fensterstil, Fenstergröße, Patchnotes nach Update und Zurücksetzen.
+
+**Fehler melden:** Zahnrad, dann „Protokoll anzeigen“ (oder unten auf der Patchnotes-Seite).
 
 | Befehl | Wirkung |
 |---|---|
@@ -55,7 +59,7 @@ The Spike ist nur für das offizielle WoW Forever getestet.
 - **Geteilt wird:** Charname, Klasse, Level, Berufe und Rezepte.
 - **Mit wem:** nur mit Mitgliedern deiner Gilde, die The Spike auch haben. Das läuft über unsichtbare Addon-Nachrichten. Es gibt keinen Server und im Chat ist nichts zu sehen.
 - **Nicht geteilt wird:** keine Accountdaten, kein Gold, keine Chatinhalte.
-- **Abschalten:** Schalter „Sync aktiv“ im Fenster.
+- **Abschalten:** Schalter „Abgleich mit der Gilde“ in den Einstellungen (Zahnrad).
 
 ## Häufige Fragen
 

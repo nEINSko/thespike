@@ -139,14 +139,7 @@ local function now() return time and time() or 0 end
 
 function Sync.Enabled() return ns.Settings().syncEnabled ~= false end
 
-function Sync.FormatAge(t)
-  if not t then return L.NEVER end
-  local d = now() - t
-  if d < 60 then return L.AGE_NOW end
-  if d < 3600 then return string.format(L.AGE_MIN, math.floor(d / 60)) end
-  if d < DAY then return string.format(L.AGE_H, math.floor(d / 3600)) end
-  return string.format(L.AGE_D, math.floor(d / DAY))
-end
+function Sync.FormatAge(t) return ns.RelTime(t, now()) end
 
 -- ---------------------------------------------------------------- Gilde und Roster
 function Sync.InGuild() return IsInGuild and IsInGuild() and true or false end
@@ -1084,12 +1077,14 @@ end
 function Sync.StatusLine()
   if not Sync.Enabled() then return L.SYNC_LINE_OFF end
   if not Sync.InGuild() then return L.SYNC_LINE_NOGUILD end
-  local members, chars = Sync.PeerCount(), #ns.GetAllChars()
+  local members = Sync.PeerCount()
   local m = string.format(members == 1 and L.SYNC_MEMBER_1 or L.SYNC_MEMBER_N, members)
-  local c = string.format(chars == 1 and L.SYNC_CHAR_1 or L.SYNC_CHAR_N, chars)
-  if not st.lastExchange then return string.format(L.SYNC_LINE_NEVER, m, c) end
-  return string.format(L.SYNC_LINE, m, c, Sync.FormatAge(st.lastExchange))
+  if not st.lastExchange then return string.format(L.SYNC_LINE_NEVER, m) end
+  return string.format(L.SYNC_LINE, m, Sync.FormatAge(st.lastExchange))
 end
+
+-- true = Abgleich läuft (an und in einer Gilde): grüner Punkt in der Fußzeile
+function Sync.Active() return Sync.Enabled() and Sync.InGuild() end
 
 function Sync.DebugLines()
   local mode = Comm.SendMode()
