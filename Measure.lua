@@ -1,4 +1,5 @@
 -- The Spike / Measure.lua
+-- v0.8.8: Tooltip-Post-Call und Chat-Messung laufen NUR im Messmodus (/spike messen an, pro Sitzung).
 -- v0.8.2: NUR MESSUNG (Vorarbeit Wer-ist-wo, Port-Anfrage, Börse, Tooltip). Keine UI, keine Chatzeilen,
 -- nichts wird gesendet. Erscheint im Debug-Log (Abschnitt "Messung 0.8.2") und in /spike debug.
 -- Gespeichert werden NUR Zähler und Zeitstempel in db.measure.m082 (kein Chattext, keine Spielernamen).
@@ -282,6 +283,7 @@ end
 
 -- ---------------------------------------------------------------- 3) Tooltip
 local function TipCallback(tooltip, data)
+  if not session.on then return end   -- Messmodus aus: nichts anfassen
   local ok = pcall(function()
     local m = M()
     if not m then return end
@@ -309,6 +311,7 @@ local function TipCallback(tooltip, data)
 end
 
 local function RegisterTooltip()
+  if not session.on then return end   -- nur im Messmodus
   if session.tipTried then return end
   session.tipTried = true
   local add = ns.Resolve("TooltipDataProcessor.AddTooltipPostCall")
@@ -492,6 +495,7 @@ function ns.MeasureLines()
       out[#out + 1] = "(Messpunkt fehlgeschlagen)"
     end
   end
+  out[#out + 1] = "Messmodus: " .. (session.on and "AN (Tooltip/Chat werden mitgelesen, nur diese Sitzung)" or "aus (Standard, Tooltip und Chat werden nicht angefasst)")
   addAll(BuildLine)
   addAll(LogoLine)
   addAll(RosterLines)
@@ -507,15 +511,33 @@ function ns.MeasureLines()
 end
 
 -- ---------------------------------------------------------------- Anbindung
-ns.Measure = { RegisterTooltip = RegisterTooltip, TipCallback = TipCallback, RosterPass = RosterPass, Passes = function() return session.roster end }
+-- v0.8.8: Messmodus. Standard AUS, nur pro Sitzung per "/spike messen an", nie gespeichert.
+-- AUS = kein Tooltip-Post-Call, keine Chat-Events, kein Beschränkungs-Event. Ein einmal eingehängter
+-- Post-Call lässt sich im Client nicht entfernen; er tut bei "aus" sofort nichts mehr (session.on).
+local MODE_EVENTS = {}
+for _, ev in ipairs(CHAT_EVENTS) do MODE_EVENTS[#MODE_EVENTS + 1] = { ev, ChatEvent } end
+MODE_EVENTS[#MODE_EVENTS + 1] = { "ADDON_RESTRICTION_STATE_CHANGED", Restriction }
+
+local function SetMode(on)
+  on = on and true or false
+  if on == session.on then return on end
+  session.on = on
+  if on then
+    for _, e in ipairs(MODE_EVENTS) do ns.On(e[1], e[2]) end
+    RegisterTooltip()
+    if session.tipState == "ja" then ns.NoteHook("Tooltip-Post-Call (Item)", true) end
+  else
+    for _, e in ipairs(MODE_EVENTS) do ns.Off(e[1], e[2]) end
+  end
+  if ns.Log then ns.Log("INFO", "Messmodus " .. (on and "an" or "aus")) end
+  return on
+end
+
+ns.Measure = { RegisterTooltip = RegisterTooltip, TipCallback = TipCallback, RosterPass = RosterPass,
+  Passes = function() return session.roster end, SetMode = SetMode, IsOn = function() return session.on == true end }
 
 ns.On("ADDON_LOADED", function(_, name)
   if name ~= ns.ADDON_NAME then return end
   M()
-  RegisterTooltip()
 end)
-ns.On("GUILD_ROSTER_UPDATE", function() pcall(RosterPass) end)
-for _, ev in ipairs(CHAT_EVENTS) do
-  ns.On(ev, ChatEvent)
-end
-ns.On("ADDON_RESTRICTION_STATE_CHANGED", Restriction)
+ns.On("GUILD_ROSTER_UPDATE", function() pcall(RosterPass) end)   -- nur lesend, kein Hook

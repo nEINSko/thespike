@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.8.8", date = "29.12.2026", items = {
+    "Das Addon greift nicht mehr in Tooltips und Chat anderer Addons ein.",
+  } },
   { version = "0.8.7", date = "29.12.2026", items = {
     "Behoben: Antworten von Mitgliedern kurz nach dem Login gingen manchmal verloren.",
   } },

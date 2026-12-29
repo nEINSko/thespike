@@ -346,6 +346,7 @@ frame:SetScript("OnUpdate", function(_, elapsed)
   if acc >= 0.1 then
     local d = acc
     acc = 0
-    Comm.Tick(d)
+    local ok, err = pcall(Comm.Tick, d)
+    if not ok then pcall(Comm.NoteError, "OnUpdate: " .. tostring(err)) end
   end
 end)

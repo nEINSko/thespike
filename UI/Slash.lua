@@ -236,6 +236,16 @@ ns.Commands.ruhig = function(arg)
   P(on and ns.L.QUIET_ON or ns.L.QUIET_OFF)
 end
 
+ns.Commands.messen = function(arg)
+  arg = (arg or ""):lower()
+  local on = ns.Measure and ns.Measure.IsOn and ns.Measure.IsOn() or false
+  if arg == "an" or arg == "ein" then on = true
+  elseif arg == "aus" then on = false
+  elseif arg ~= "" then P(ns.L.MEASURE_USAGE) return end
+  if arg ~= "" and ns.Measure and ns.Measure.SetMode then ns.Measure.SetMode(on) end
+  P(on and ns.L.MEASURE_ON or ns.L.MEASURE_OFF)
+end
+
 ns.Commands.help = function()
   P(ns.L and ns.L.HELP or "Befehle: /spike | status | chars | find <Rezeptname> | minimap | debug")
 end

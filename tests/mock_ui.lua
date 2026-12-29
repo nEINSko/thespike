@@ -723,7 +723,7 @@ CHAT = {}
 nq.frame._scripts.OnEvent(nq.frame, "PLAYER_LEVEL_UP")
 nq.On("BOOM", function() error("kaputt1") end)
 nq.frame._scripts.OnEvent(nq.frame, "BOOM") nq.frame._scripts.OnEvent(nq.frame, "BOOM") nq.frame._scripts.OnEvent(nq.frame, "BOOM")
-check(#CHAT == 1 and CHAT[1]:find("/spike log"), "ruhig: Fehler = genau eine kurze Chatzeile, waren " .. #CHAT)
+check(#CHAT == 0, "ruhig (0.8.8): Handler-Fehler = keine Chatzeile, nur Log, waren " .. #CHAT)
 local errInLog = false for _, e in ipairs(nq.logRing) do if e.level == "ERROR" and e.text:find("kaputt1") then errInLog = true end end
 check(errInLog, "Fehlerdetails stehen im Log")
 -- Schalter und Befehl

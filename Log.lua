@@ -269,6 +269,17 @@ function ns.BuildReport()
     add("Katalog: " .. ns.CatalogCount() .. "/" .. tostring(ns.CATALOG_MAX) .. " Rezepte (nur lokal)")
   end)
 
+  section("Einmischung", function()
+    local evs = ns.EventList and ns.EventList() or {}
+    add("Registrierte Events (" .. #evs .. "): " .. (#evs > 0 and table.concat(evs, ", ") or "-"))
+    local hooks = {}
+    for d in pairs(ns.foreignHooks or {}) do hooks[#hooks + 1] = d end
+    table.sort(hooks)
+    add("Hooks auf fremde Frames/Tooltips/Chat: " .. (#hooks > 0 and table.concat(hooks, ", ") or "keine"))
+    add("Messmodus: " .. ((ns.Measure and ns.Measure.IsOn and ns.Measure.IsOn()) and "AN (nur diese Sitzung)" or "aus"))
+    add("Fehler in Event-Handlern (nur im Log, nie im Chat): " .. S(ns.lastError and ns.lastError:find("^Fehler in ") and ns.lastError or "-"))
+  end)
+
   section(ns.L.REAG_SECTION, function()
     if not ns.ReagentLines then add("Messmodul nicht geladen.") return end
     for _, line in ipairs(ns.ReagentLines()) do add(S(line)) end

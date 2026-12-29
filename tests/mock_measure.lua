@@ -37,7 +37,7 @@ check(ra:find("== Messung 0.8.2 ==", 1, true), "0.8.2(a): Abschnitt im Debug-Log
 check(sa:find("Build: Client-Version 1.15.0", 1, true) and sa:find("Addon-TOC-Interface", 1, true), "0.8.2(a): Build-Zeile")
 check(sa:find("Gildenliste: noch keine Daten", 1, true) or sa:find("Gildenliste: nein", 1, true), "0.8.2(a): Gildenliste nein/keine Daten: " .. tostring(sa:match("Gildenliste:[^\n]*")))
 check(sa:find("Zauberbuch: nein (keine Zauberbuch-API)", 1, true), "0.8.2(a): Zauberbuch nein")
-check(sa:find("TooltipDataProcessor=nein", 1, true) and sa:find("Post-Call registriert: nein", 1, true), "0.8.2(a): Tooltip nein")
+check(sa:find("TooltipDataProcessor=nein", 1, true) and sa:find("Post-Call registriert: nicht versucht", 1, true), "0.8.2(a): Tooltip nein")
 check(sa:find("Tooltip: 0 Aufrufe, Item-ID lesbar 0, secret 0, Fehler 0", 1, true), "0.8.2(a): Tooltip-Zählerzeile")
 check(sa:find("Chat-Sperre: noch keine Chat-Meldung gemessen", 1, true) and sa:find("InChatMessagingLockdown vorhanden: nein", 1, true), "0.8.2(a): Chat-Sperre nein")
 check(not sa:find("Abschnitt fehlgeschlagen", 1, true) and not sa:find("Messpunkt fehlgeschlagen", 1, true), "0.8.2(a): kein Abschnittsfehler")
@@ -48,6 +48,7 @@ check(table.concat(CHAT, "\n"):find("Messung 0.8.2", 1, true), "0.8.2(a): /spike
 -- (b) Chat: Zähler, secret-Text, Kanalname, Handel; keine Texte
 secretOn()
 local b = fresh()
+b.Measure.SetMode(true)
 ev(b, "CHAT_MSG_CHANNEL", "Geheimer Handelstext GEHEIMNIS123", "Spielername", "", "5. Handel - Orgrimmar", "", "", 0, 5, "Handel - Orgrimmar")
 ev(b, "CHAT_MSG_CHANNEL", "WTS Leinen", "Anderer", "", "2. Trade - City", "", "", 0, 2, "Trade - City")
 ev(b, "CHAT_MSG_CHANNEL", "Allgemein", "X", "", "1. Allgemein", "", "", 0, 1, "Allgemein - Orgrimmar")
@@ -75,6 +76,7 @@ TheSpikeDB = savedDB
 local n = {}
 for _, rel in ipairs(toc) do pcall(loadfile_, rel, n) end
 n.frame._scripts.OnEvent(n.frame, "ADDON_LOADED", "TheSpike")
+n.Measure.SetMode(true)
 check(section(n.BuildReport()):find("CHAT_MSG_CHANNEL: 4 gesamt", 1, true), "0.8.2(b): Zähler nach /reload erhalten")
 local keys = #dump(savedDB.measure.m082)
 check(keys < 200, "0.8.2(b): Messdaten klein, Einträge " .. keys)
@@ -83,6 +85,7 @@ secretOff()
 -- (c) Fehler im Handler-Pfad werden gezählt, werfen nie
 secretOn()
 local c = fresh()
+c.Measure.SetMode(true)
 local sec = secret()
 check(pcall(ev, c, "CHAT_MSG_SAY", sec, sec, sec, sec, sec, sec, sec, sec, sec), "0.8.2(c): secret in allen Argumenten wirft nicht")
 C_ChatInfo = { InChatMessagingLockdown = function() error("kaputt") end }
@@ -177,6 +180,8 @@ local posted
 TooltipDataProcessor = { AddTooltipPostCall = function(t, fn) posted = { t = t, fn = fn } end }
 Enum = { TooltipDataType = { Item = 0 } }
 local f = fresh()
+check(posted == nil, "0.8.8(f0): Standardstart: kein Post-Call")
+f.Measure.SetMode(true)
 check(posted and posted.t == 0, "0.8.2(f): Post-Call registriert")
 local tipOk = { GetItem = function() return "Leinenstoff", "|Hitem:2589|h[Leinenstoff]|h" end }
 posted.fn(tipOk, { id = 2589, lines = {} })
@@ -191,9 +196,11 @@ check(rf:find("Post-Call registriert: ja", 1, true) and rf:find("AddTooltipPostC
 check(not rf:find("Leinenstoff", 1, true) and not table.concat(dump(f.DB()), "\n"):find("Leinenstoff", 1, true), "0.8.2(f): kein Itemname gespeichert")
 TooltipDataProcessor = { AddTooltipPostCall = function() error("kaputt") end }
 local f2 = fresh()
+f2.Measure.SetMode(true)
 check(section(f2.BuildReport()):find("Post-Call registriert: Fehler", 1, true), "0.8.2(f): Registrierung wirft -> Fehler")
 TooltipDataProcessor = { AddTooltipPostCall = function(t, fn) posted = { t = t, fn = fn } end }
 local f3 = fresh()
+f3.Measure.SetMode(true)
 f3.DB().measure.m082.tip = setmetatable({}, { __index = function() error("kaputt") end, __newindex = function() error("kaputt") end })
 check(pcall(posted.fn, tipOk, { id = 1 }), "0.8.2(f): Callback wirft nie")
 TooltipDataProcessor, Enum = nil, nil
@@ -283,4 +290,88 @@ do
     check(#hd == 18 and hd:byte(3) == 2 and hd:byte(17) == 32 and (hd:byte(18) & 15) == 8
       and hd:byte(13) + hd:byte(14) * 256 == sz and hd:byte(15) + hd:byte(16) * 256 == sz, "0.8.3(e): logo-" .. sz .. ".tga: Typ 2, 32 bpp, Alpha 8, Größe " .. sz)
   end
+end
+
+-- ================= v0.8.8: Störungsfreiheit =================
+do
+  secretOff()
+  CHAT = {}
+  local posts = {}
+  TooltipDataProcessor = { AddTooltipPostCall = function(t, fn) posts[#posts + 1] = { t = t, fn = fn } end }
+  Enum = { TooltipDataType = { Item = 0 } }
+  C_ChatInfo = nil
+  local function evset(n) local s = {} for _, e in ipairs(n.EventList()) do s[e] = true end return s end
+  local g = fresh()
+  local evs = evset(g)
+  -- (a) Standardstart
+  check(#posts == 0, "0.8.8(a): Standardstart: kein Tooltip-Post-Call, waren " .. #posts)
+  check(not evs.CHAT_MSG_CHANNEL and not evs.CHAT_MSG_SAY and not evs.CHAT_MSG_YELL and not evs.CHAT_MSG_GUILD, "0.8.8(a): Standardstart: keine Chat-Events")
+  check(not evs.ADDON_RESTRICTION_STATE_CHANGED, "0.8.8(a): Standardstart: kein Beschränkungs-Event")
+  check(evs.GUILD_ROSTER_UPDATE and evs.CHAT_MSG_ADDON, "0.8.8(a): eigene Events (Roster, Sync) vorhanden")
+  check(next(g.foreignHooks) == nil, "0.8.8(a): keine fremden Hooks gemeldet")
+  check(not g.Measure.IsOn(), "0.8.8(a): Messmodus aus")
+  -- (b) an -> registriert; aus -> entfernt/ignoriert
+  g.Measure.SetMode(true)
+  evs = evset(g)
+  check(evs.CHAT_MSG_CHANNEL and evs.CHAT_MSG_SAY and evs.CHAT_MSG_YELL and evs.CHAT_MSG_GUILD and evs.ADDON_RESTRICTION_STATE_CHANGED, "0.8.8(b): Messmodus an: Chat-Events registriert")
+  check(#posts == 1, "0.8.8(b): Messmodus an: ein Post-Call, waren " .. #posts)
+  check(g.foreignHooks["Tooltip-Post-Call (Item)"], "0.8.8(b): Hook im Bericht gemeldet")
+  g.Measure.SetMode(true)
+  check(#posts == 1, "0.8.8(b): zweites 'an' hängt nichts doppelt ein")
+  local rep = g.BuildReport()
+  check(rep:find("== Einmischung ==", 1, true) and rep:find("Messmodus: AN", 1, true) and rep:find("Tooltip-Post-Call (Item)", 1, true), "0.8.8(b): Einmischung zeigt Messmodus AN und Hook")
+  g.Measure.SetMode(false)
+  evs = evset(g)
+  check(not evs.CHAT_MSG_CHANNEL and not evs.CHAT_MSG_SAY and not evs.CHAT_MSG_YELL and not evs.CHAT_MSG_GUILD and not evs.ADDON_RESTRICTION_STATE_CHANGED, "0.8.8(b): Messmodus aus: Events entfernt")
+  local before = g.DB().measure.m082.tip.calls
+  posts[1].fn({}, { id = 1 })
+  check(g.DB().measure.m082.tip.calls == before, "0.8.8(b): Post-Call nach 'aus' zählt nicht mehr")
+  g.frame._scripts.OnEvent(g.frame, "CHAT_MSG_SAY", "x")
+  check((g.DB().measure.m082.chat.CHAT_MSG_SAY or {}).n == nil, "0.8.8(b): Chat-Event nach 'aus' ignoriert")
+  g.Measure.SetMode(true)
+  check(#posts == 1, "0.8.8(b): erneutes 'an' hängt keinen zweiten Post-Call ein")
+  g.Measure.SetMode(false)
+  CHAT = {} SlashCmdList.THESPIKE("messen an")
+  check(g.Measure.IsOn() and #CHAT == 1, "0.8.8(b): /spike messen an")
+  check(not table.concat(dump(g.DB()), "|"):find("Messmodus", 1, true) and g.DB().measureMode == nil, "0.8.8(b): Schalter nicht gespeichert")
+  SlashCmdList.THESPIKE("messen aus")
+  check(not g.Measure.IsOn(), "0.8.8(b): /spike messen aus")
+  local g2 = fresh()
+  check(not g2.Measure.IsOn() and #posts == 1, "0.8.8(b): neue Sitzung startet wieder aus")
+  CHAT = {} SlashCmdList.THESPIKE("messen quatsch")
+  check(#CHAT == 1 and CHAT[1]:find("Nutzung", 1, true) and not g2.Measure.IsOn(), "0.8.8(b): falsches Argument -> Nutzung")
+  -- (c) Fehler im Event-Handler: nichts nach außen, kein Chat, nur Log, gedrosselt
+  local h = fresh()
+  CHAT = {}
+  h.On("BOOM88", function() error("kaputt88") end)
+  local okAll = true
+  for i = 1, 5 do okAll = okAll and pcall(h.frame._scripts.OnEvent, h.frame, "BOOM88") end
+  check(okAll, "0.8.8(c): Handler-Fehler wirft nicht nach außen")
+  check(#CHAT == 0, "0.8.8(c): kein Chat bei Handler-Fehler, waren " .. #CHAT)
+  local n88 = 0 for _, e in ipairs(h.logRing) do if e.level == "ERROR" and e.text:find("kaputt88", 1, true) then n88 = n88 + 1 end end
+  check(n88 == 1, "0.8.8(c): Fehler im Log, gedrosselt auf 1 Eintrag (hier " .. n88 .. ")")
+  check(h.BuildReport():find("Fehler in BOOM88", 1, true), "0.8.8(c): letzter Fehler im Bericht")
+  local ran = false
+  h.On("BOOM89", function() error("a") end) h.On("BOOM89", function() ran = true end)
+  h.frame._scripts.OnEvent(h.frame, "BOOM89")
+  check(ran, "0.8.8(c): zweiter Handler läuft trotz Fehler im ersten")
+  h.On("BOOM90", function() error(setmetatable({}, { __tostring = function() error("x") end })) end)
+  check(pcall(h.frame._scripts.OnEvent, h.frame, "BOOM90"), "0.8.8(c): unlesbares Fehlerobjekt wirft nicht")
+  local cm = fresh()
+  cm.Comm.Tick = function() error("tick kaputt") end
+  check(pcall(cm.Comm.frame._scripts.OnUpdate, cm.Comm.frame, 1), "0.8.8(c): OnUpdate-Fehler wirft nicht")
+  -- (d) Einmischung im Standardbericht
+  local r0 = fresh().BuildReport()
+  local es = r0:match("== Einmischung ==\n(.-)\n\n==") or ""
+  check(es:find("Registrierte Events (", 1, true) and es:find("GUILD_ROSTER_UPDATE", 1, true), "0.8.8(d): Event-Liste im Bericht")
+  check(es:find("Hooks auf fremde Frames/Tooltips/Chat: keine", 1, true), "0.8.8(d): Hooks: keine")
+  check(es:find("Messmodus: aus", 1, true), "0.8.8(d): Messmodus aus")
+  check(not es:find("CHAT_MSG_CHANNEL", 1, true) and not es:find("CHAT_MSG_SAY", 1, true), "0.8.8(d): keine Chat-Events in der Liste")
+  -- Quelltext der Kerndateien: keine Hooks/Filter/Target-/Mouseover-Events
+  for _, f in ipairs({ "Core", "Comm", "Sync", "Scan", "Data", "Log", "Update", "Reagents", "Patchnotes" }) do
+    local fh = assert(io.open(ROOT_DIR .. "/" .. f .. ".lua", "rb")) local t = fh:read("a") fh:close()
+    check(not t:find("hooksecurefunc", 1, true) and not t:find("HookScript", 1, true) and not t:find("ChatFrame_AddMessageEventFilter", 1, true), "0.8.8(d): " .. f .. ".lua ohne Hooks/Filter")
+    check(not t:find("UPDATE_MOUSEOVER_UNIT", 1, true) and not t:find("PLAYER_TARGET_CHANGED", 1, true) and not t:find("COMBAT_LOG", 1, true), "0.8.8(d): " .. f .. ".lua ohne Target-/Mouseover-/Kampflog-Events")
+  end
+  TooltipDataProcessor, Enum = nil, nil
 end

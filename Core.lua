@@ -349,6 +349,20 @@ function ns.On(event, fn)
   table.insert(handlers[event], fn)
 end
 
+-- Entfernt einen Handler wieder (v0.8.8, Messmodus). Ist er der letzte, wird das Event abgemeldet.
+function ns.Off(event, fn)
+  local list = handlers[event]
+  if not list then return false end
+  for i = #list, 1, -1 do
+    if list[i] == fn then table.remove(list, i) end
+  end
+  if #list == 0 then
+    if not list.unsupported then pcall(frame.UnregisterEvent, frame, event) end
+    handlers[event] = nil
+  end
+  return true
+end
+
 -- true = registriert, false = Client kennt das Event nicht, nil = nie versucht.
 function ns.EventStatus(event)
   local h = handlers[event]
@@ -356,13 +370,47 @@ function ns.EventStatus(event)
   return not h.unsupported
 end
 
+-- Sortierte Liste der tatsächlich beim Client registrierten Events (Debug-Abschnitt "Einmischung").
+function ns.EventList()
+  local out = {}
+  for ev, h in pairs(handlers) do
+    if not h.unsupported then out[#out + 1] = ev end
+  end
+  table.sort(out)
+  return out
+end
+
+-- Eingriffe in fremde Abläufe (Hooks/Post-Calls). Standard: keine. Nur der Messmodus trägt hier etwas ein.
+ns.foreignHooks = {}
+function ns.NoteHook(desc, active)
+  ns.foreignHooks[desc] = active and true or nil
+end
+
+-- v0.8.8: kein Fehler verlässt den Event-Handler. Fehler gehen nur ins eigene Log, je Event höchstens
+-- alle 30 s eine Zeile (dazwischen nur gezählt); nie in den Chat, nie in fremde Fehleranzeigen.
+local ERR_GAP = 30
+local errState = {}
+local function HandlerFailed(event, err)
+  pcall(function()
+    local st = errState[event]
+    if not st then st = { at = -1000, skipped = 0 } errState[event] = st end
+    ns.lastError = "Fehler in " .. event .. ": " .. tostring(err)
+    local now = ns.Clock()
+    if now - st.at < ERR_GAP then st.skipped = st.skipped + 1 return end
+    local extra = st.skipped > 0 and (" (+" .. st.skipped .. " weitere unterdrückt)") or ""
+    st.at, st.skipped = now, 0
+    if ns.Log then ns.Log("ERROR", ns.lastError .. extra) end
+  end)
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
   local list = handlers[event]
   if not list then return end
   for i = 1, #list do
-    local ok, err = pcall(list[i], event, ...)
-    if not ok then
-      ns.ErrorNotice("Fehler in " .. event .. ": " .. tostring(err))
+    local fn = list[i]
+    if fn then
+      local ok, err = pcall(fn, event, ...)
+      if not ok then HandlerFailed(event, err) end
     end
   end
 end)
