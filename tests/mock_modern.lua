@@ -546,3 +546,120 @@ do
   for _, f in ipairs(TT.Fonts()) do if f.size < 11 then small = small + 1 end end
   check(small == 0, "neue Seiten: alle FontStrings >= 11 px")
 end
+
+-- ================= 0.12.1: Kopierfenster (eigenes X, mehrzeilig, je Stil) =================
+do
+  local function overlap(a, b) return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h end
+  local function noOverlap(fr, tag)
+    local R = fr.rects
+    local keys = { "title", "x", "hint", "box", "sel", "close" }
+    local bad
+    for i = 1, #keys do for j = i + 1, #keys do
+      if R[keys[i]] and R[keys[j]] and overlap(R[keys[i]], R[keys[j]]) then bad = keys[i] .. "/" .. keys[j] end
+    end end
+    check(bad == nil, tag .. "keine Überlappung (" .. tostring(bad) .. ")")
+    for _, k in ipairs(keys) do
+      local r = R[k]
+      if r then check(r.x >= 0 and r.y >= 0 and r.x + r.w <= R.frame.w and r.y + r.h <= R.frame.h, tag .. k .. " liegt im Fenster") end
+    end
+  end
+  local hintTxt = "Geh zu einem Briefkasten und öffne ihn. The Spike füllt den Brief dann aus."
+  local longLines = {}
+  for i = 1, 30 do longLines[i] = "Zeile " .. i .. " Hallo, kannst du mir das bitte herstellen?" end
+  local long = table.concat(longLines, "\n")
+
+  for _, style in ipairs({ "modern", "flat", "blizzard" }) do
+    local tag = "Kopierfenster " .. style .. ": "
+    local nc = fresh(true)
+    nc.Settings().style = style
+    local want = nc.ActiveStyle() == "modern" and "modern" or "classic"
+    check(nc.ShowCopyBox("Kurzer Text", hintTxt), tag .. "öffnet")
+    local cb = nc.PeekCopyBox()
+    check(cb and cb:IsShown() and cb.kind == want and cb:GetFrameStrata() == "DIALOG", tag .. "offen, Art " .. want .. " (ist " .. tostring(cb and cb.kind) .. "), Strata DIALOG")
+    local g = cb.parts[cb.kind]
+    check(cb.edit:GetText() == "Kurzer Text" and g.hint:GetText() == hintTxt, tag .. "Text und Hinweis")
+    check(g.xBtn:GetFrameLevel() > cb.edit:GetFrameLevel() and g.xBtn:GetFrameLevel() > cb.scroll:GetFrameLevel()
+      and g.xBtn:GetFrameLevel() > cb.boxFrame:GetFrameLevel(), tag .. "X-Knopf höher als EditBox/Scroll/Textfläche")
+    check(g.xBtn._mouseOn == true and g.closeBtn._mouseOn == true, tag .. "X und Schließen mit Maus")
+    check(cb.edit._multi == true, tag .. "EditBox mehrzeilig")
+    -- Vorlagen-X (ohne Handler) wird nicht benutzt
+    if g.deco and g.deco.CloseButton then check(not g.deco.CloseButton:IsShown(), tag .. "Vorlagen-X versteckt (ohne Handler unbrauchbar)") end
+    noOverlap(cb, tag)
+    -- ESC-Eintrag genau einmal
+    local cnt = 0 for _, nme in ipairs(UISpecialFrames) do if nme == "TheSpikeCopyFrame" then cnt = cnt + 1 end end
+    check(cnt == 1, tag .. "ESC (UISpecialFrames) genau einmal")
+    -- X, Schließen, ESC
+    g.xBtn._scripts.OnClick(g.xBtn) check(not cb:IsShown(), tag .. "X schließt")
+    nc.ShowCopyBox("Nochmal", "") g.closeBtn._scripts.OnClick(g.closeBtn) check(not cb:IsShown(), tag .. "Schließen-Knopf schließt")
+    nc.ShowCopyBox("Nochmal", "") cb.edit._scripts.OnEscapePressed(cb.edit) check(not cb:IsShown(), tag .. "ESC im EditBox schließt")
+    -- Markieren-Knopf und Klick auf den Text
+    local hl = 0
+    function cb.edit:HighlightText() hl = hl + 1 end
+    nc.ShowCopyBox("Nochmal", "")
+    local h0 = hl
+    g.selBtn._scripts.OnClick(g.selBtn) check(hl == h0 + 1 and cb:IsShown(), tag .. "Alles markieren markiert, Fenster bleibt")
+    cb.boxFrame._scripts.OnMouseDown(cb.boxFrame) check(hl == h0 + 2 and cb:IsShown(), tag .. "Klick auf Text markiert alles, Fenster bleibt")
+    cb:Hide()
+    -- 30 Zeilen: vollständig im EditBox, Höhe begrenzt, Scroll
+    nc.ShowCopyBox(long, hintTxt)
+    check(cb.edit:GetText() == long, tag .. "30 Zeilen vollständig im EditBox")
+    local R = cb.rects
+    check(R.box.h == 320 and cb.contentH > cb.viewH, tag .. "lange Texte: Höhe max 320, Scroll nötig")
+    noOverlap(cb, tag .. "lang: ")
+    cb.scroll._scripts.OnMouseWheel(cb.scroll, -1)
+    check(nc.lastError == nil, tag .. "Mausrad ohne Fehler")
+    cb:Hide()
+    nc.ShowCopyBox("x", "")
+    check(cb.rects.box.h == 120, tag .. "kurzer Text: Mindesthöhe 120")
+    cb:Hide()
+    check(nc.lastError == nil, tag .. "kein Fehler: " .. tostring(nc.lastError))
+  end
+
+  -- Stilwechsel: derselbe Frame, nur eine Gruppe sichtbar
+  do
+    local ns3 = fresh(true)
+    ns3.Settings().style = "modern"
+    ns3.ShowCopyBox("a", "h")
+    local cb = ns3.PeekCopyBox()
+    ns3.Settings().style = "flat"
+    ns3.ShowCopyBox("b", "h")
+    check(ns3.PeekCopyBox() == cb and cb.kind == "classic" and cb.parts.modern and not cb.parts.modern:IsShown() and cb.parts.classic:IsShown(), "Kopierfenster: Stilwechsel modern -> klassisch, derselbe Frame")
+    ns3.Settings().style = "modern"
+    ns3.ShowCopyBox("c", "h")
+    check(ns3.PeekCopyBox() == cb and cb.kind == "modern" and cb.parts.modern:IsShown() and not cb.parts.classic:IsShown(), "Kopierfenster: zurück auf modern, kein zweiter Frame")
+    local cnt = 0 for _, nme in ipairs(UISpecialFrames) do if nme == "TheSpikeCopyFrame" then cnt = cnt + 1 end end
+    check(cnt == 1, "Kopierfenster: nach Stilwechsel ESC-Eintrag einmal")
+  end
+
+  -- Rückfall ohne Vorlagen (BasicFrameTemplate/UIPanelButton fehlen): kein Fehler, X schließt trotzdem
+  do
+    local realCF = CreateFrame
+    CreateFrame = function(kind, name, parent, tpl)
+      if tpl == "BasicFrameTemplateWithInset" or tpl == "DialogBoxFrame" or tpl == "UIPanelButtonTemplate" then error("Unbekanntes Template: " .. tpl) end
+      return realCF(kind, name, parent, tpl)
+    end
+    local ok, err = pcall(function()
+      local n4 = fresh(true)
+      n4.Settings().style = "flat"
+      check(n4.ShowCopyBox("ohne Vorlagen", "Hinweis"), "Kopierfenster ohne Vorlagen: öffnet")
+      local cb = n4.PeekCopyBox()
+      local g = cb.parts.classic
+      check(cb:IsShown() and cb.edit:GetText() == "ohne Vorlagen" and g.xBtn and g.closeBtn, "Kopierfenster ohne Vorlagen: Inhalt und Knöpfe da")
+      g.xBtn._scripts.OnClick(g.xBtn)
+      check(not cb:IsShown(), "Kopierfenster ohne Vorlagen: X schließt")
+      check(n4.lastError == nil, "Kopierfenster ohne Vorlagen: kein Fehler")
+    end)
+    CreateFrame = realCF
+    check(ok, "Kopierfenster ohne Vorlagen: kein Lua-Fehler " .. tostring(err))
+  end
+
+  -- Debug-Log-Fenster: eigenes X schließt, über dem Inhalt
+  do
+    local nl = fresh(true)
+    nl.ShowLogWindow()
+    local lw = nl.PeekLogWindow()
+    check(lw.xButton and lw.xButton._mouseOn == true and lw.xButton:GetFrameLevel() > lw.scroll:GetFrameLevel(), "Log-Fenster: X-Knopf mit Maus und über dem Inhalt")
+    lw.xButton._scripts.OnClick(lw.xButton)
+    check(not lw:IsShown(), "Log-Fenster: X schließt")
+  end
+end

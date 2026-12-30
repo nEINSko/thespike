@@ -46,7 +46,10 @@ function Region:CreateFontString() return newRegion("FontString", self) end
 function Region:GetNormalTexture() return {} end
 function Region:GetThumbTexture() return newRegion("Texture", self) end
 function Region:NumLines() return 0 end
-function Region:GetFrameLevel() return 1 end
+function Region:GetFrameLevel() return self._level or 1 end
+function Region:SetFrameLevel(l) self._level = l end
+function Region:EnableMouse(v) self._mouseOn = v and true or false end
+function Region:SetMultiLine(v) self._multi = v and true or false end
 function Region:GetHeight() return self._h end
 function Region:SetChecked(v) self._checked = v end
 function Region:GetChecked() return self._checked and true or false end
@@ -96,6 +99,10 @@ function CreateFrame(kind, name, parent, template)
     f.CloseButton = newRegion("Button", f)
     f.TitleContainer = newRegion("Frame", f)
     f.Inset = newRegion("Frame", f)
+  elseif template == "BasicFrameTemplateWithInset" or template == "DialogBoxFrame" then
+    -- wie in Forever beobachtet: Vorlagen-X ohne Klick-Handler (schließt nicht von selbst)
+    f.CloseButton = newRegion("Button", f)
+    f.CloseButton._templateX = true
   elseif template == "WowScrollBoxList" then
     -- Fake-ScrollBox: erzeugt für jedes Datum eine Zeile und ruft den Initializer der View
     f.rows = {}

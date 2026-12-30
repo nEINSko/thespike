@@ -171,6 +171,7 @@ L.LINK_ROW         = "Rezept-Link %s: %s"
 L.WHISPER_TEXT     = "Hallo %s, kannst du mir %s herstellen? Danke!"
 L.WHISPER_OFFLINE  = "%s ist offline, flüstern geht gerade nicht."
 L.COPY_TITLE       = "Zum Kopieren"
+L.COPY_SELECT_ALL  = "Alles markieren"
 L.COPY_NAME_HINT   = "Name markiert: Strg+C zum Kopieren."
 L.COPY_TEXT_HINT   = "Text markiert: Strg+C, dann im Chat einfügen."
 -- v0.5.4: Anfragen per Post

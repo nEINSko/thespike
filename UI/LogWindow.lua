@@ -161,6 +161,17 @@ local function Build()
   close:SetScript("OnClick", Guard(function() f:Hide() end))
   f.closeButton = close
 
+  -- 0.12.1: eigenes X, ausdrücklich verdrahtet und über dem Inhalt (das X der Spielvorlage schloss in Forever nicht)
+  if type(f.CloseButton) == "table" and f.CloseButton.Hide then pcall(f.CloseButton.Hide, f.CloseButton) end
+  local x = Frame("Button", nil, f, "UIPanelButtonTemplate")
+  x:SetSize(22, 22)
+  x:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+  if x.SetText then x:SetText("X") end
+  if x.EnableMouse then x:EnableMouse(true) end
+  if x.SetFrameLevel and f.GetFrameLevel then x:SetFrameLevel((f:GetFrameLevel() or 1) + 20) end
+  x:SetScript("OnClick", Guard(function() f:Hide() end))
+  f.xButton = x
+
   f:SetScript("OnShow", Guard(function(self) Place(self) Fill(self) SelectAll(self) end))
   f:SetScript("OnHide", Guard(function(self)
     if self.StopMovingOrSizing then self:StopMovingOrSizing() end

@@ -4,6 +4,11 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.12.1", date = "30.12.2026", items = {
+    "Das Fenster „Zum Kopieren“ schließt jetzt zuverlässig und zeigt den ganzen Text.",
+    "Das Kopierfenster passt zum Modern-Stil.",
+    "Neue, lesbarere Berufs-Icons (Schneider, Kürschner, Verzauberung, Ingenieur).",
+  } },
   { version = "0.12.0", date = "30.12.2026", items = {
     "Neue Farbwelt \"Erde\": warmes Braun mit Pfirsich, jetzt Standard.",
     "Berufe- und Rezepte-Seite neu im Modern-Stil, mit Berufs-Icons.",

@@ -237,43 +237,262 @@ function UI.RecipeDetail(g)
   return g.name .. "  |cff999999(" .. g.prof .. ")|r", table.concat(lines, "\n"), crafters
 end
 
--- ---------------------------------------------------------------- Kopierfeld (Fallback fürs Flüstern)
+-- ---------------------------------------------------------------- Kopierfeld (Fallback fürs Flüstern, Brieftext)
+-- 0.12.1: eigenständig gebaut. Das X, der Knopf "Schließen" und ESC sind ausdrücklich verdrahtet (kein
+-- Verlass auf das eingebaute X der Spielvorlage). Ein Frame "TheSpikeCopyFrame"; je Stil eine Gruppe
+-- (modern: Theme + Widgets, klassisch: Spielvorlage nur als Hintergrund), gezeigt wird die des aktiven Stils.
 local copyBox
+local COPY_W, COPY_BASE = 480, 100
+
+local function CopyKind()
+  local ok, s = pcall(function() return ns.ActiveStyle and ns.ActiveStyle() end)
+  if ok and s == "modern" and ns.W and ns.Theme and ns.W.Button and ns.W.IconButton then return "modern" end
+  return "classic"
+end
+
+local function CopyClose()
+  if copyBox then copyBox:Hide() end
+end
+
+-- Knopf im klassischen Look: Spielvorlage, sonst schlichte Fläche mit Text. Immer mit eigener Klick-Funktion.
+local function ClassicButton(parent, label, w, h, onClick)
+  local b, tplUsed
+  for _, tpl in ipairs({ "UIPanelButtonTemplate", false }) do
+    local ok, x = pcall(CreateFrame, "Button", nil, parent, tpl or nil)
+    if ok and x then b = x tplUsed = tpl break end
+  end
+  b:SetSize(w, h)
+  if tplUsed and b.SetText then
+    b:SetText(label)
+  else
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(b)
+    UI.SetColor(bg, 0.25, 0.2, 0.05, 0.95)
+    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetPoint("CENTER", b, "CENTER", 0, 0)
+    fs:SetText(label)
+    b.fs = fs
+  end
+  b:SetScript("OnClick", UI.Guard(function() onClick() end))
+  return b
+end
+
+local function BuildCopyGroup(fr, kind)
+  local g = CreateFrame("Frame", nil, fr)
+  g:SetAllPoints(fr)
+  if kind == "modern" then
+    local T, W = ns.Theme, ns.W
+    g.bg = g:CreateTexture(nil, "BACKGROUND")
+    g.bg:SetAllPoints(g)
+    T.Fill(g.bg, "panel")
+    g.head = g:CreateTexture(nil, "BORDER")
+    T.Fill(g.head, "header")
+    g.border = T.Border(g, "border")
+    g.rule = T.Line(g, false, "border")
+    g.boxBg = g:CreateTexture(nil, "ARTWORK")
+    T.Fill(g.boxBg, "control")
+    g.boxBorder = { T.Line(g, false, "border"), T.Line(g, false, "border"), T.Line(g, true, "border"), T.Line(g, true, "border") }
+    g.title = T.NewText(g, 15, "text", "LEFT")
+    g.hint = T.NewText(g, 12, "textDim", "LEFT")
+    if g.hint.SetWordWrap then g.hint:SetWordWrap(true) end
+    if g.hint.SetJustifyV then g.hint:SetJustifyV("TOP") end
+    g.xBtn = W.IconButton(g, "close", 28, CopyClose)
+    g.selBtn = W.Button(g, L.COPY_SELECT_ALL, 130, "default", function() if copyBox then copyBox.SelectAll() end end)
+    g.closeBtn = W.Button(g, L.CLOSE, 100, "primary", CopyClose)
+  else
+    -- Spielvorlage nur als Hintergrund; deren eigenes X wird nicht benutzt
+    local deco
+    for _, tpl in ipairs({ "BasicFrameTemplateWithInset", "DialogBoxFrame" }) do
+      local ok, x = pcall(CreateFrame, "Frame", nil, g, tpl)
+      if ok and x then deco = x break end
+    end
+    if deco then
+      deco:SetAllPoints(g)
+      if deco.CloseButton and deco.CloseButton.Hide then deco.CloseButton:Hide() end
+      g.deco = deco
+    else
+      g.bg = g:CreateTexture(nil, "BACKGROUND")
+      g.bg:SetAllPoints(g)
+      UI.SetColor(g.bg, 0.05, 0.05, 0.08, 0.96)
+    end
+    g.boxBg = g:CreateTexture(nil, "ARTWORK")
+    UI.SetColor(g.boxBg, 0, 0, 0, 0.55)
+    g.title = g:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    g.title:SetJustifyH("LEFT")
+    g.hint = g:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    g.hint:SetJustifyH("LEFT")
+    if g.hint.SetWordWrap then g.hint:SetWordWrap(true) end
+    if g.hint.SetJustifyV then g.hint:SetJustifyV("TOP") end
+    g.xBtn = ClassicButton(g, "X", 22, 22, CopyClose)
+    g.selBtn = ClassicButton(g, L.COPY_SELECT_ALL, 130, 28, function() if copyBox then copyBox.SelectAll() end end)
+    g.closeBtn = ClassicButton(g, L.CLOSE, 100, 28, CopyClose)
+  end
+  g.title:SetText(L.COPY_TITLE)
+  return g
+end
+
+-- Geometrie je Stil (Pixel von links oben). fr.rects hält sie für die Überlappungsprüfung.
+local function LayoutCopy(fr, kind, text, hint)
+  local g = fr.parts[kind]
+  local modern = kind == "modern"
+  local hdr, pad, m, xs, ty = 40, 16, 6, 28, 11
+  if not modern then hdr, pad, m, xs, ty = 30, 14, 4, 22, 7 end
+  local inW = COPY_W - 2 * pad
+  local hintH = 0
+  if hint and hint ~= "" then hintH = math.min(3, math.ceil(#hint / 80)) * 15 end
+  local lines = 0
+  for ln in ((text or "") .. "\n"):gmatch("([^\n]*)\n") do lines = lines + math.max(1, math.ceil(#ln / 62)) end
+  local textH = lines * 14 + 12
+  local ea = math.max(120, math.min(320, textH))
+  local y = hdr + 10
+  local R = {}
+  R.title = { x = pad, y = ty, w = COPY_W - pad - xs - m - 8, h = 18 }
+  R.x = { x = COPY_W - m - xs, y = m, w = xs, h = xs }
+  if hintH > 0 then R.hint = { x = pad, y = y, w = inW, h = hintH } y = y + hintH + 8 end
+  R.box = { x = pad, y = y, w = inW, h = ea }
+  y = y + ea + 10
+  R.sel = { x = pad, y = y, w = 130, h = 28 }
+  R.close = { x = COPY_W - pad - 100, y = y, w = 100, h = 28 }
+  local H = y + 28 + 14
+  R.frame = { x = 0, y = 0, w = COPY_W, h = H }
+  fr.rects, fr.kind = R, kind
+  fr:SetSize(COPY_W, H)
+
+  local function put(obj, r)
+    obj:ClearAllPoints()
+    obj:SetPoint("TOPLEFT", fr, "TOPLEFT", r.x, -r.y)
+    obj:SetSize(r.w, r.h)
+  end
+  put(g.title, R.title) put(g.xBtn, R.x) put(g.selBtn, R.sel) put(g.closeBtn, R.close)
+  if R.hint then put(g.hint, R.hint) g.hint:Show() else g.hint:Hide() end
+  put(fr.boxFrame, R.box)
+  put(g.boxBg, R.box)
+  if modern then
+    g.head:ClearAllPoints()
+    g.head:SetPoint("TOPLEFT", g, "TOPLEFT", 0, 0)
+    g.head:SetPoint("TOPRIGHT", g, "TOPRIGHT", 0, 0)
+    g.head:SetHeight(hdr)
+    g.rule:ClearAllPoints()
+    g.rule:SetPoint("TOPLEFT", g, "TOPLEFT", 0, -hdr)
+    g.rule:SetPoint("TOPRIGHT", g, "TOPRIGHT", 0, -hdr)
+    local b, bg = g.boxBorder, g.boxBg
+    b[1]:ClearAllPoints() b[1]:SetPoint("TOPLEFT", bg, "TOPLEFT", 0, 0) b[1]:SetPoint("TOPRIGHT", bg, "TOPRIGHT", 0, 0)
+    b[2]:ClearAllPoints() b[2]:SetPoint("BOTTOMLEFT", bg, "BOTTOMLEFT", 0, 0) b[2]:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", 0, 0)
+    b[3]:ClearAllPoints() b[3]:SetPoint("TOPLEFT", bg, "TOPLEFT", 0, 0) b[3]:SetPoint("BOTTOMLEFT", bg, "BOTTOMLEFT", 0, 0)
+    b[4]:ClearAllPoints() b[4]:SetPoint("TOPRIGHT", bg, "TOPRIGHT", 0, 0) b[4]:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", 0, 0)
+  end
+
+  -- Textfeld: ScrollFrame im Kasten, EditBox mehrzeilig darin
+  local sc, e = fr.scroll, fr.edit
+  sc:ClearAllPoints()
+  sc:SetPoint("TOPLEFT", fr, "TOPLEFT", R.box.x + 6, -(R.box.y + 6))
+  sc:SetSize(inW - 12, ea - 12)
+  e:SetWidth(inW - 12)
+  e:SetHeight(math.max(ea - 12, textH))
+  fr.viewH, fr.contentH = ea - 12, math.max(ea - 12, textH)
+  if sc.SetVerticalScroll then sc:SetVerticalScroll(0) end
+  if e.SetCursorPosition then e:SetCursorPosition(0) end
+  return R
+end
+
+local function BuildCopyFrame()
+  local fr = CreateFrame("Frame", "TheSpikeCopyFrame", UIParent)
+  fr:SetSize(COPY_W, 200)
+  fr:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+  if fr.SetFrameStrata then fr:SetFrameStrata("DIALOG") end
+  if fr.SetFrameLevel then fr:SetFrameLevel(COPY_BASE) end
+  if fr.SetClampedToScreen then fr:SetClampedToScreen(true) end
+  if fr.EnableMouse then fr:EnableMouse(true) end
+  fr.parts = {}
+
+  -- Klickfläche hinter dem Textfeld: Klick setzt Fokus und markiert alles
+  fr.boxFrame = CreateFrame("Frame", nil, fr)
+  if fr.boxFrame.SetFrameLevel then fr.boxFrame:SetFrameLevel(COPY_BASE + 4) end
+  if fr.boxFrame.EnableMouse then fr.boxFrame:EnableMouse(true) end
+  fr.boxFrame:SetScript("OnMouseDown", UI.Guard(function() if copyBox then copyBox.SelectAll() end end))
+
+  local sc = CreateFrame("ScrollFrame", nil, fr)
+  if sc.SetFrameLevel then sc:SetFrameLevel(COPY_BASE + 5) end
+  if sc.EnableMouseWheel then sc:EnableMouseWheel(true) end
+  sc:SetScript("OnMouseWheel", UI.Guard(function(self, delta)
+    local cur = tonumber(self:GetVerticalScroll()) or 0
+    local range = math.max(0, (fr.contentH or 0) - (fr.viewH or 0))
+    local v = math.max(0, math.min(range, cur - (delta or 0) * 28))
+    if self.SetVerticalScroll then self:SetVerticalScroll(v) end
+  end))
+  fr.scroll = sc
+
+  local e = CreateFrame("EditBox", nil, sc)
+  if e.SetMultiLine then e:SetMultiLine(true) end
+  if e.SetAutoFocus then e:SetAutoFocus(false) end
+  if e.SetFontObject and rawget(_G, "ChatFontNormal") then e:SetFontObject(ChatFontNormal) end
+  if e.SetMaxLetters then e:SetMaxLetters(0) end
+  if e.SetTextInsets then e:SetTextInsets(2, 2, 2, 2) end
+  sc:SetScrollChild(e)
+  e:SetScript("OnEscapePressed", UI.Guard(CopyClose))
+  e:SetScript("OnEditFocusGained", UI.Guard(function(self) if self.HighlightText then self:HighlightText() end end))
+  e:SetScript("OnCursorChanged", function(_, _, cy, _, ch)
+    pcall(function()
+      cy, ch = -(tonumber(cy) or 0), tonumber(ch) or 14
+      local top = tonumber(sc:GetVerticalScroll()) or 0
+      local view = fr.viewH or 100
+      if cy < top then sc:SetVerticalScroll(cy)
+      elseif cy + ch > top + view then sc:SetVerticalScroll(cy + ch - view) end
+    end)
+  end)
+  fr.edit = e
+
+  function fr.SelectAll()
+    if e.SetFocus then e:SetFocus() end
+    if e.HighlightText then e:HighlightText() end
+  end
+  fr:SetScript("OnHide", function() if e.ClearFocus then pcall(e.ClearFocus, e) end end)
+  fr:Hide()
+  return fr
+end
+
+-- Gruppe des aktiven Stils bauen/zeigen, die andere verstecken (beim Stilwechsel kein zweites Fenster)
+local function ShowCopyGroup(fr, kind)
+  if not fr.parts[kind] then
+    local ok, g = pcall(BuildCopyGroup, fr, kind)
+    if not ok then
+      if kind == "modern" then return ShowCopyGroup(fr, "classic") end
+      error(g, 0)
+    end
+    fr.parts[kind] = g
+    -- X und Knöpfe über dem Textfeld, mit Maus
+    if g.xBtn.SetFrameLevel then g.xBtn:SetFrameLevel(COPY_BASE + 20) end
+    if g.xBtn.EnableMouse then g.xBtn:EnableMouse(true) end
+    for _, b in ipairs({ g.selBtn, g.closeBtn }) do
+      if b.SetFrameLevel then b:SetFrameLevel(COPY_BASE + 10) end
+      if b.EnableMouse then b:EnableMouse(true) end
+    end
+  end
+  for k, g in pairs(fr.parts) do g:SetShown(k == kind) end
+  return kind
+end
+
 function ns.ShowCopyBox(text, hint)
   if not copyBox then
-    local ok, f = pcall(function()
-      local fr
-      for _, tpl in ipairs({ "BasicFrameTemplateWithInset", "DialogBoxFrame" }) do
-        local ok1, x = pcall(CreateFrame, "Frame", "TheSpikeCopyFrame", UIParent, tpl)
-        if ok1 and x then fr = x break end
-      end
-      fr = fr or CreateFrame("Frame", "TheSpikeCopyFrame", UIParent)
-      fr:SetSize(460, 90)
-      fr:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
-      if fr.SetFrameStrata then fr:SetFrameStrata("DIALOG") end
-      if fr.EnableMouse then fr:EnableMouse(true) end
-      fr.title = fr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-      fr.title:SetPoint("TOPLEFT", fr, "TOPLEFT", 14, -8)
-      fr.title:SetText(L.COPY_TITLE)
-      fr.hint = fr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-      fr.hint:SetPoint("TOPLEFT", fr, "TOPLEFT", 14, -26)
-      local e = CreateFrame("EditBox", nil, fr)
-      e:SetSize(430, 20)
-      e:SetPoint("TOPLEFT", fr, "TOPLEFT", 14, -46)
-      if e.SetAutoFocus then e:SetAutoFocus(false) end
-      if e.SetFontObject and rawget(_G, "ChatFontNormal") then e:SetFontObject(ChatFontNormal) end
-      if e.SetMaxLetters then e:SetMaxLetters(0) end
-      e:SetScript("OnEscapePressed", UI.Guard(function() fr:Hide() end))
-      fr.edit = e
-      fr:Hide()
-      return fr
-    end)
+    local ok, f = pcall(BuildCopyFrame)
     if not ok then ns.ErrorNotice("Kopierfeld: " .. tostring(f)) return false end
     copyBox = f
-    if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "TheSpikeCopyFrame") end
+    if type(UISpecialFrames) == "table" then
+      local found = false
+      for _, n in ipairs(UISpecialFrames) do if n == "TheSpikeCopyFrame" then found = true end end
+      if not found then table.insert(UISpecialFrames, "TheSpikeCopyFrame") end
+    end
   end
-  copyBox.hint:SetText(hint or "")
-  copyBox.edit:SetText(text or "")
+  local ok, err = pcall(function()
+    local kind = ShowCopyGroup(copyBox, CopyKind())
+    text = text or ""
+    copyBox.edit:SetText(text)
+    LayoutCopy(copyBox, kind, text, hint)
+    copyBox.parts[kind].hint:SetText(hint or "")
+    copyBox.hint = copyBox.parts[kind].hint
+    copyBox.title = copyBox.parts[kind].title
+  end)
+  if not ok then ns.ErrorNotice("Kopierfeld: " .. tostring(err)) return false end
   copyBox:Show()
   if copyBox.edit.SetFocus then copyBox.edit:SetFocus() end
   if copyBox.edit.HighlightText then copyBox.edit:HighlightText() end
