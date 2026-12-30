@@ -27,15 +27,18 @@ local MAX_ITEMS = 8
 local RATE_PER_SENDER, RATE_TOTAL, RATE_OUT, HOUR = 10, 30, 10, 3600
 local RETRY_AFTER = 60
 local PROTO_OK = 1
+local MAX_PER_SENDER = 10 -- v0.16.1 (K6): höchstens so viele gespeicherte eingehende Einträge je Absender
+local ANNOUNCE_GAP = 30   -- v0.16.1 (W6): Mindestabstand zwischen zwei Hello-Sendungen wegen Schalter/Stilwechsel
+Requests.MAX_BLOCKED = MAX_BLOCKED
 
 local STATUS = { open = true, accepted = true, declined = true, done = true, expired = true, undelivered = true }
 local DECLINE = { D1 = 1, D2 = 2, D3 = 3 }
 Requests.DECLINE_REASONS = { "busy", "cant", "later" }
 
 local st = {
-  rin = {}, rinAll = {}, rout = {},
-  stats = { sent = 0, recv = 0, resp = 0, respSent = 0, respIgnored = 0, retried = 0 },
-  drops = { rate = 0, block = 0, bad = 0, dup = 0, off = 0, full = 0, channel = 0, sendlimit = 0 },
+  rin = {}, rinAll = {},
+  stats = { sent = 0, recv = 0, resp = 0, respSent = 0, respIgnored = 0, retried = 0, announced = 0, notsent = 0, flushed = 0 },
+  drops = { rate = 0, block = 0, bad = 0, dup = 0, off = 0, full = 0, channel = 0, sendlimit = 0, sender = 0 },
   checked = false,
 }
 Requests.state = st
@@ -44,6 +47,26 @@ local function U() return ns.Sync and ns.Sync.util or {} end
 local function short(n) local u = U() return u.short and u.short(n) or tostring(n or "") end
 local function stamp() return time and time() or 0 end
 local function clock() return Comm.Now() end
+
+-- v0.16.1 (W4): Die Liste liegt im Account (db), eine Antwort kommt aber nur vom gemeinten Char an (die Gegenstelle
+-- nimmt R nur vom ursprünglichen Ziel an). Jeder Eintrag merkt sich deshalb den eigenen Char (e.me); Liste, Zähler und
+-- Antworten gelten nur auf diesem Char. Einträge ohne e.me (aus 0.15.0) gelten für jeden Char. Ist nur der Vorname
+-- bekannt ("Klausi" statt "Klausi Combat"), zählt der Vorname als Treffer.
+local function curMe()
+  local n = ns.OwnName and ns.OwnName()
+  return type(n) == "string" and n ~= "" and short(n) or nil
+end
+local function firstTok(n) return (n:lower():match("^(%S+)")) or "" end
+local function sameChar(a, b)
+  if a == nil or b == nil or a == b then return true end
+  if firstTok(a) ~= firstTok(b) then return false end
+  return not (a:find(" ", 1, true) and b:find(" ", 1, true))
+end
+local function visible(e, me)
+  if me == nil then me = curMe() end
+  return sameChar(e.me, me)
+end
+function Requests.IsMine(e) return type(e) == "table" and visible(e) end
 
 -- ---------------------------------------------------------------- Daten
 local function sane(e)
@@ -68,13 +91,17 @@ end
 -- Liefert db.requests; legt fehlende oder kaputte Felder an und entfernt unbrauchbare Einträge (einmal je Sitzung).
 local function DB()
   local db = ns.DB and ns.DB() or nil
-  if type(db) ~= "table" then return { list = {}, blocked = {} } end
+  if type(db) ~= "table" then return { list = {}, blocked = {}, outAt = {} } end
   if type(db.requests) ~= "table" then db.requests = {} end
   local r = db.requests
   if type(r.list) ~= "table" then r.list = {} end
   if type(r.blocked) ~= "table" then r.blocked = {} end
+  if type(r.outAt) ~= "table" then r.outAt = {} end
   if not st.checked then
     st.checked = true
+    local oa = {}
+    for _, at in ipairs(r.outAt) do if type(at) == "number" and #oa < RATE_OUT then oa[#oa + 1] = at end end
+    r.outAt = oa
     local out = {}
     for _, e in ipairs(r.list) do if sane(e) and #out < MAX_ENTRIES then out[#out + 1] = e end end
     r.list = out
@@ -104,10 +131,23 @@ function Requests.SetEnabled(v)
   Requests.Announce()
 end
 
--- Hello ohne Sets neu senden, damit andere das geänderte REQ-Flag sehen (nur beim Umschalten).
+-- Hello ohne Sets neu senden, damit andere das geänderte REQ-Flag sehen (Schalter- oder Stilwechsel).
+-- v0.16.1 (W6): HelloText(true) = Antwort-Hello (":r"), darauf antwortet niemand mit der ganzen Liste. Entprellt:
+-- zwischen zwei Sendungen mindestens ANNOUNCE_GAP s; ein zu früher Aufruf wird einmal nachgeholt (Comm.Later, kein eigener Timer).
 function Requests.Announce()
   if not (ns.Sync and ns.Sync.HelloText and ns.Sync.Enabled and ns.Sync.Enabled() and ns.Sync.GuildName and ns.Sync.GuildName()) then return end
-  Comm.Send("GUILD", nil, ns.Sync.HelloText(false), "NORMAL")
+  local t = clock()
+  local wait = st.annAt and (st.annAt + ANNOUNCE_GAP - t) or 0
+  if wait > 0 then
+    if not st.annPending then
+      st.annPending = true
+      Comm.Later(wait, function() st.annPending = false pcall(Requests.Announce) end)
+    end
+    return
+  end
+  st.annAt = t
+  st.stats.announced = (st.stats.announced or 0) + 1
+  Comm.Send("GUILD", nil, ns.Sync.HelloText(true), "NORMAL")
 end
 
 -- ---------------------------------------------------------------- Sperrliste
@@ -183,9 +223,9 @@ end
 
 -- dir = "in" / "out", filter = nil / "open" / "accepted" / "done" / "declined" / "expired"; neueste zuerst
 function Requests.List(dir, filter)
-  local out = {}
+  local out, me = {}, curMe()
   for _, e in ipairs(DB().list) do
-    if e.dir == dir and (not filter or groupOf(e) == filter) then out[#out + 1] = e end
+    if e.dir == dir and (not filter or groupOf(e) == filter) and visible(e, me) then out[#out + 1] = e end
   end
   table.sort(out, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.id < b.id end)
   return out
@@ -193,8 +233,9 @@ end
 
 function Requests.Counts(dir)
   local c = { open = 0, accepted = 0, done = 0, declined = 0, expired = 0, all = 0 }
+  local me = curMe()
   for _, e in ipairs(DB().list) do
-    if e.dir == dir then
+    if e.dir == dir and visible(e, me) then
       local g = groupOf(e)
       c[g] = (c[g] or 0) + 1
       c.all = c.all + 1
@@ -205,14 +246,14 @@ end
 
 -- Ungelesene: neue eingehende Anfragen und Antworten auf eigene. Wird beim Öffnen der Seite gelöscht.
 function Requests.Unseen()
-  local n = 0
-  for _, e in ipairs(DB().list) do if e.new then n = n + 1 end end
+  local n, me = 0, curMe()
+  for _, e in ipairs(DB().list) do if e.new and visible(e, me) then n = n + 1 end end
   return n
 end
 
 function Requests.MarkSeen()
-  local any = false
-  for _, e in ipairs(DB().list) do if e.new then e.new = nil any = true end end
+  local any, me = false, curMe()
+  for _, e in ipairs(DB().list) do if e.new and visible(e, me) then e.new = nil any = true end end
   if any then notify() end
 end
 
@@ -225,9 +266,9 @@ function Requests.Remove(e)
 end
 
 function Requests.RemoveDone()
-  local r, keep, n = DB(), {}, 0
+  local r, keep, n, me = DB(), {}, 0, curMe()
   for _, e in ipairs(r.list) do
-    if e.status == "done" then n = n + 1 else keep[#keep + 1] = e end
+    if e.status == "done" and visible(e, me) then n = n + 1 else keep[#keep + 1] = e end
   end
   r.list = keep
   if n > 0 then notify() end
@@ -240,22 +281,41 @@ local function target(name)
   return info and info.target or name
 end
 
+-- v0.16.1 (W1/W2): Vor JEDEM Sendeversuch (Anfrage, Antwort, Wiederholung): Sync an UND Ziel ist laut Roster online
+-- (Roster nur Mitglieder). proven = die Gegenstelle hat soeben selbst im Gildenkanal gemeldet (Hello) und ist damit
+-- Mitglied und online, auch wenn das Roster noch nachhinkt.
+local function syncOn() return ns.Sync and ns.Sync.Enabled and ns.Sync.Enabled() and true or false end
+local function canSend(name, proven)
+  if not syncOn() then return false, "off" end
+  if proven then return true end
+  if not (ns.Sync and ns.Sync.OnlineState and ns.Sync.OnlineState(name) == true) then return false, "offline" end
+  return true
+end
+
 -- Zustellung mit höchstens einer Wiederholung nach 60 s; danach Markierung (keine Dauerschleife).
-local function deliver(e, text, onFail)
-  local tries = 0
+-- onFail(why): why = "offline" (nicht gesendet, Ziel nicht erreichbar/Sync aus) oder "send" (Comm hat verworfen).
+-- Hinweis: ChatThrottleLib/SendAddonMessage melden keine Zustellung; "send" heißt nur, dass Comm/CTL den Versand ablehnte.
+local function deliver(e, text, onFail, opts)
+  opts = opts or {}
+  local tries = opts.noRetry and 1 or 0
   local function attempt()
-    local fail = function()
-      if tries == 0 and Requests.Reachable(e.peer) then
+    local first = true
+    local fail = function(why)
+      if not first then return end -- onDrop und Rückgabewert nicht doppelt auswerten
+      first = false
+      if why ~= "offline" and tries == 0 and canSend(e.peer) then
         tries = 1
         st.stats.retried = st.stats.retried + 1
         Comm.Later(RETRY_AFTER, function() if Requests.Has(e) then attempt() end end)
       else
-        onFail()
+        onFail(why or "send")
         notify()
       end
     end
-    local ok = Comm.Send("WHISPER", target(e.peer), text, "NORMAL", nil, fail)
-    if not ok then fail() end
+    local can, why0 = canSend(e.peer, opts.proven)
+    if not can then st.stats.notsent = st.stats.notsent + 1 return fail("offline") end
+    local ok = Comm.Send("WHISPER", target(e.peer), text, "NORMAL", nil, function() fail("send") end)
+    if not ok then fail("send") end
   end
   attempt()
 end
@@ -271,20 +331,34 @@ function Requests.Reachable(name)
   return info ~= nil and info.proto == PROTO_OK and info.req == true
 end
 
+-- v0.16.1 (K7): Sender-Limit über Reload hinaus: letzte Sendezeiten (Echtzeit, höchstens RATE_OUT Stück) in db.requests.outAt.
+-- Zeit rückwärts: Zeitstempel in der Zukunft zählen als "jetzt" (laufen also spätestens nach einer Stunde ab).
 local function outCount()
-  local t, n = clock(), 0
+  local r, t = DB(), stamp()
   local keep = {}
-  for _, at in ipairs(st.rout) do if t - at < HOUR then keep[#keep + 1] = at n = n + 1 end end
-  st.rout = keep
-  return n
+  for _, at in ipairs(r.outAt) do
+    if type(at) == "number" then
+      if at > t then at = t end -- Uhr ging zurück: Zeitstempel aus der Zukunft zählt als "jetzt"
+      if t - at < HOUR and #keep < RATE_OUT then keep[#keep + 1] = at end
+    end
+  end
+  r.outAt = keep
+  return #keep
 end
 
 function Requests.OutLeft() return math.max(0, RATE_OUT - outCount()) end
 
+-- Wir nehmen Anfragen an UND melden es: Annahme an, Modern-Stil aktiv (nur dort gibt es die Seite "Mein Charakter").
+function Requests.Accepting()
+  if not Requests.Enabled() then return false end
+  return ns.ActiveStyle ~= nil and ns.ActiveStyle() == "modern"
+end
+
 -- Grund, warum der Knopf "Per Addon anfragen" nicht geht (nil = geht). c = Eintrag aus ns.CrafterList.
--- offline | noaddon | blocked | self | limit
+-- syncoff | offline | noaddon | blocked | self | limit
 function Requests.Reach(c)
   if not c or c.isSelf then return nil, "self" end
+  if not syncOn() then return nil, "syncoff" end
   if c.online ~= true then return nil, "offline" end
   if Requests.IsBlocked(c.name) then return nil, "blocked" end
   if not Requests.Reachable(c.name) then return nil, "noaddon" end
@@ -344,24 +418,46 @@ function Requests.Send(c, g, qty, note)
   local text = build(id, g.id, qty, g.name or "", items, note or "")
   if not text then return false, "length" end
   local e = { id = id, dir = "out", peer = peer, rid = g.id, qty = qty, name = tidy(g.name or "", 40), items = items,
-    note = tidy(note or "", 60), status = "open", at = stamp(), upd = stamp() }
+    note = tidy(note or "", 60), status = "open", at = stamp(), upd = stamp(), me = curMe() }
   r.list[#r.list + 1] = e
-  st.rout[#st.rout + 1] = clock()
+  r.outAt[#r.outAt + 1] = stamp()
+  while #r.outAt > RATE_OUT do table.remove(r.outAt, 1) end
   st.stats.sent = st.stats.sent + 1
   deliver(e, text, function() if e.status == "open" then e.status = "undelivered" end end)
   notify()
   return true, e
 end
 
+-- Antwort an den Anfrager. Nicht erreichbar (offline/Sync aus): vormerken (e.replyPending), beim nächsten Hello des
+-- Anfragers einmal nachsenden (Requests.OnPeerHello); sonst nie. Der Eintrag läuft nach 7 Tagen ab, dann entfällt die Antwort.
 local function respond(e, code)
+  e.replyPending = nil
   local text = "R:" .. e.rem .. ":" .. code
-  deliver(e, text, function() e.replyFailed = true end)
+  deliver(e, text, function(why)
+    if why == "offline" then e.replyPending = code else e.replyFailed = true end
+  end)
+end
+
+-- Sync meldet: dieser Spieler hat soeben selbst ein Hello gesendet (also online und Mitglied). Vorgemerkte Antworten
+-- genau einmal nachsenden. Kein Timer, keine Schleife; die Prüfung kostet höchstens 50 Einträge.
+function Requests.OnPeerHello(name)
+  local s = short(name)
+  local r = DB()
+  for _, e in ipairs(r.list) do
+    if e.dir == "in" and e.replyPending and e.peer == s and e.status ~= "expired" and visible(e) then
+      local code = e.replyPending
+      e.replyPending = nil
+      st.stats.flushed = st.stats.flushed + 1
+      deliver(e, "R:" .. e.rem .. ":" .. code, function() e.replyFailed = true end, { proven = true, noRetry = true })
+    end
+  end
 end
 
 -- Handwerker: "accept" | "decline" (reason 1..3) | "done". Nur für eingehende Anfragen. Rückgabe true / false, Grund.
 function Requests.Respond(e, kind, reason)
   if type(e) ~= "table" or e.dir ~= "in" or not Requests.Has(e) then return false, "entry" end
   if e.status == "expired" then return false, "expired" end
+  if not visible(e) then return false, "char" end -- v0.16.1 (W4): Anfrage galt einem anderen Char (Antwort käme vom falschen Namen)
   e.replyFailed = nil
   if kind == "accept" then
     if e.status ~= "open" then return false, "state" end
@@ -447,19 +543,39 @@ local function onQ(sender, channel, text)
   local q = parseQ(text)
   if not q then return drop("bad") end
   local r = DB()
-  -- Duplikat (selbes Rezept, noch offen oder angenommen): zusammenführen, nicht neu zählen
+  local me = curMe()
+  -- v0.16.1 (W5): jede Anfrage zählt ins Stundenlimit, auch ein Duplikat (sonst ließe sich damit unbegrenzt fluten).
+  if not rateOk(peer) then return drop("rate") end
+  -- Duplikat (selbes Rezept, für diesen Char noch offen oder angenommen): nicht neu anlegen.
+  -- Offen: Angaben aktualisieren. Angenommen: Duplikat verwerfen, der angenommene Auftrag bleibt unverändert.
+  -- Hat der Anfrager seinen Eintrag gelöscht und fragt neu, gibt es hier keinen Treffer: neuer Eintrag "open".
   for _, e in ipairs(r.list) do
-    if e.dir == "in" and e.peer == peer and e.rid == q.rid and (e.status == "open" or e.status == "accepted") then
-      e.rem, e.qty, e.items, e.note, e.name, e.upd = q.rem, q.qty, q.items, q.note, q.name, stamp()
+    if e.dir == "in" and e.peer == peer and e.rid == q.rid and visible(e, me) and (e.status == "open" or e.status == "accepted") then
+      if e.status == "open" then
+        e.rem, e.qty, e.items, e.note, e.name, e.upd = q.rem, q.qty, q.items, q.note, q.name, stamp()
+        e.new = true
+        notify()
+      end
       return drop("dup")
     end
   end
-  if not rateOk(peer) then return drop("rate") end
+  -- v0.16.1 (K6): höchstens MAX_PER_SENDER gespeicherte Einträge je Absender (der Rest der 50 Plätze bleibt frei)
+  local n, oldest = 0, nil
+  for i, e in ipairs(r.list) do
+    if e.dir == "in" and e.peer == peer then
+      n = n + 1
+      if finished(e) and (not oldest or e.at < r.list[oldest].at) then oldest = i end
+    end
+  end
+  if n >= MAX_PER_SENDER then
+    if not oldest then return drop("sender") end
+    table.remove(r.list, oldest)
+  end
   if not makeRoom() then return drop("full") end
   local id = newId()
   if not id then return drop("full") end
   r.list[#r.list + 1] = { id = id, rem = q.rem, dir = "in", peer = peer, rid = q.rid, qty = q.qty, name = q.name,
-    items = q.items, note = q.note, status = "open", at = stamp(), upd = stamp(), new = true }
+    items = q.items, note = q.note, status = "open", at = stamp(), upd = stamp(), new = true, me = me }
   st.stats.recv = st.stats.recv + 1
   if ns.Plan and ns.Plan.RequestNames and #q.items > 0 then
     local ids = {}
@@ -480,8 +596,10 @@ local function onR(sender, channel, text)
     or not (code == "A" or code == "X" or DECLINE[code]) then
     return drop("bad")
   end
+  local me = curMe()
   for _, e in ipairs(DB().list) do
-    if e.dir == "out" and e.id == id and e.peer == peer then
+    -- v0.16.1 (W4): nur eigene Einträge dieses Chars; R nur vom echten Empfänger (Name genau gleich, kein Aufweichen)
+    if e.dir == "out" and e.id == id and e.peer == peer and visible(e, me) then
       local ok = false
       if code == "A" and (e.status == "open" or e.status == "undelivered") then e.status, ok = "accepted", true
       elseif code == "X" and (e.status == "open" or e.status == "undelivered" or e.status == "accepted") then e.status, ok = "done", true
@@ -535,8 +653,8 @@ function Requests.DebugLines()
     string.format("Anfragen (Addon): %s | ausgehend %d (offen %d, angenommen %d, erledigt %d, abgelehnt %d, abgelaufen %d) | eingehend %d (offen %d, angenommen %d, erledigt %d, abgelehnt %d, abgelaufen %d)",
       Requests.Enabled() and "an" or "aus", o.all, o.open, o.accepted, o.done, o.declined, o.expired,
       i.all, i.open, i.accepted, i.done, i.declined, i.expired),
-    string.format("Anfragen verworfen: Rate %d, Sperre %d, ungültig %d, Duplikat %d, aus %d, voll %d, Kanal %d, Sender-Limit %d | Antworten %d (ignoriert %d) | Wiederholungen %d | Peers mit REQ %d | gesperrt %d",
-      d.rate, d.block, d.bad, d.dup, d.off, d.full, d.channel, d.sendlimit, st.stats.resp, st.stats.respIgnored,
-      st.stats.retried, peers, #DB().blocked),
+    string.format("Anfragen verworfen: Rate %d, Sperre %d, ungültig %d, Duplikat %d, aus %d, voll %d, Kanal %d, Sender-Limit %d, Absender-Platz %d | Antworten %d (ignoriert %d) | Wiederholungen %d | nicht gesendet %d, nachgesendet %d, Hello %d | Peers mit REQ %d | gesperrt %d",
+      d.rate, d.block, d.bad, d.dup, d.off, d.full, d.channel, d.sendlimit, d.sender, st.stats.resp, st.stats.respIgnored,
+      st.stats.retried, st.stats.notsent, st.stats.flushed, st.stats.announced, peers, #DB().blocked),
   }
 end

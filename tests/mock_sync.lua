@@ -1120,12 +1120,12 @@ do
   local g = { id = 4242, name = "Verbessertes Schimmerkraut|cffff0000Rot|r:böse,Name;mit~Zeichen^" }
   local ok, e = rq(R.Send, crafter, g, 3, "Hallo|cffff0000 du|r: ich |Hitem:1|h[X]|h bringe;Zutaten, ok")
   check(ok == true and e.status == "open" and e.dir == "out" and #e.id >= 4, "Senden: Eintrag offen")
-  run(3)
-  local m = net[1] or nil
-  deliver()
-  check(true, "Senden ausgeführt")
-  K.ns.Comm.Pump = K.ns.Comm.Pump
-  -- Sendeinhalt prüfen über Build
+  for _ = 1, 6 do on(K, K.ns.Comm.Tick, 0.5) end
+  local m
+  for _, x in ipairs(net) do if x.text:sub(1, 2) == "Q:" then m = x end end
+  check(m and m.chan == "WHISPER" and (m.target or ""):match("^Anna") and #m.text <= 246 and m.text:sub(3, 2 + #e.id) == e.id,
+    "Senden: Q als Whisper an den Handwerker, <= 246 Zeichen (" .. tostring(m and m.chan) .. "/" .. tostring(m and m.target) .. ")")
+  net = {}  -- Sendeinhalt prüfen über Build
   local text = R.Build("abcd", 4242, 3, g.name, rq(K.ns.Plan.RecipeItems, 1, 1, 8), string.rep("x", 100))
   check(text and #text <= 246 and text:sub(1, 2) == "Q:" and not text:find("[|%c;,]"), "Nachricht <= 246, keine Steuer-/Trennzeichen (" .. tostring(text and #text) .. ")")
   local f = {} for p in (text .. ":"):gmatch("([^:]*):") do f[#f + 1] = p end
@@ -1139,14 +1139,21 @@ do
   check(select(2, rq(R.Send, crafter, g, 1)) == "dup", "Duplikat ausgehend (selbes Rezept) abgelehnt")
   check(select(2, rq(R.Send, { name = "Fremder", online = true }, { id = 6, name = "y" }, 1)) == "noaddon", "Nicht-Mitglied/ohne Hello: kein Senden")
 
-  -- Sender-Limit 10/h
+  -- Sender-Limit 10/h (v0.16.1 K7: Echtzeit, bleibt über Reload)
   local base = K.ns.Comm.Now()
+  local realTime = time
+  local t0 = realTime()
   for i = 1, 9 do local a, b = rq(R.Send, crafter, { id = 100 + i, name = "r" .. i }, 1) check(a == true, "Senden " .. (i + 1) .. " " .. tostring(b)) end
   local ok11, why11 = rq(R.Send, crafter, { id = 200, name = "elf" }, 1)
   check(ok11 == false and why11 == "limit", "11. ausgehende Anfrage pro Stunde abgelehnt")
-  K.ns.Comm.Now = function() return base + 3700 end
+  check(#K.db.requests.outAt == 10, "Sender-Limit liegt in der DB (10 Zeitstempel)")
+  R.state.checked = false -- Reload nachbilden
+  check(select(2, rq(R.Send, crafter, { id = 201, name = "reload" }, 1)) == "limit", "Sender-Limit hält über Reload")
+  time = function() return t0 - 7200 end -- Uhr ging zurück: Zeitstempel aus der Zukunft zählen als 'jetzt', nicht als alt
+  check(select(2, rq(R.Send, crafter, { id = 201, name = "rueck" }, 1)) == "limit", "Uhr rückwärts: Limit bleibt")
+  time = function() return t0 + 3700 end
   check(rq(R.Send, crafter, { id = 201, name = "spaeter" }, 1) == true, "nach einer Stunde wieder möglich")
-  K.ns.Comm.Now = function() return base end
+  time = realTime
 
   -- Statusfluss ausgehend: gesendet -> angenommen -> erledigt, abgelehnt mit Grund
   local out = list("out")
@@ -1163,13 +1170,22 @@ do
   for _, x in ipairs(out) do if x.rid == 101 then o2 = x end end
   inject(K, "WHISPER", "Anna-Forever", "R:" .. o2.id .. ":D3")
   check(o2.status == "declined" and o2.reason == 3, "abgelehnt mit Grund 'später'")
-  inject(K, "WHISPER", "Berta-Forever", "R:" .. out[1].id .. ":A") -- falscher Absender
+  local tgt -- Ziel der falschen Antworten: ein noch OFFENER ausgehender Eintrag (sonst wäre "ändert nichts" wertlos)
+  for _, x in ipairs(out) do if x.status == "open" then tgt = x break end end
+  check(tgt ~= nil, "Spoofing-Test hat einen offenen Eintrag als Ziel")
+  local snap = {}
+  for _, x in ipairs(out) do snap[x] = x.status end
+  inject(K, "WHISPER", "Berta-Forever", "R:" .. tgt.id .. ":A") -- falscher Absender
   inject(K, "WHISPER", "Anna-Forever", "R:zzzz:A")                 -- unbekannte ID
-  inject(K, "WHISPER", "Anna-Forever", "R:" .. out[1].id .. ":Q")  -- ungültiger Code
-  inject(K, "GUILD", "Anna-Forever", "R:" .. out[1].id .. ":A")    -- falscher Kanal
+  inject(K, "WHISPER", "Anna-Forever", "R:" .. tgt.id .. ":Q")  -- ungültiger Code
+  inject(K, "GUILD", "Anna-Forever", "R:" .. tgt.id .. ":A")    -- falscher Kanal
+  -- v0.16.1 (W8): geprüft wird der Eintrag, dem die falschen Antworten galten (out[1]), und alle anderen dazu
+  local o1same = tgt.status == snap[tgt]
+  local allSame = true
+  for _, x in ipairs(out) do if x.status ~= snap[x] then allSame = false end end
+  check(o1same and allSame and tgt.status ~= "accepted", "falscher Absender/ID/Code/Kanal ändern nichts (Ziel bleibt " .. tostring(tgt.status) .. ")")
   local o3
   for _, x in ipairs(out) do if x.rid == 102 then o3 = x end end
-  check(o3.status == "open", "falscher Absender/ID/Code/Kanal ändern nichts")
   check(rq(R.SetDone, o3) == true and o3.status == "done", "Anfrager markiert lokal erledigt (ohne Antwort)")
 
   -- Empfang: Validierung
@@ -1202,7 +1218,8 @@ do
   -- Rate-Limit Empfänger: 10/h je Absender, 30/h gesamt
   for i = 1, 12 do sendQ("Berta", Q("r" .. string.format("%03d", i), 1000 + i, 1, "K", "", "")) end
   local nB = 0 for _, x in ipairs(list("in")) do if x.peer == "Berta" then nB = nB + 1 end end
-  check(nB == 10 and R.state.drops.rate >= 3, "Absender-Limit: höchstens 10 pro Stunde (" .. nB .. ")")
+  -- v0.16.1 (W5): das Duplikat oben zählt mit: 10 Anfragen in der Stunde = 1 + 1 Duplikat + 8 neue Einträge
+  check(nB == 9 and #R.state.rin["Berta"] == 10 and R.state.drops.rate >= 3, "Absender-Limit: höchstens 10 pro Stunde inkl. Duplikat (" .. nB .. ")")
   K.db.requests.list = {} R.state.rin = {} R.state.rinAll = {}
   local senders = { "Anna", "Berta", "Carl", "Zed", "Spammer" }
   local tot = 0
@@ -1211,7 +1228,7 @@ do
   check(tot == 30 and R.state.drops.rate > 0, "Gesamt-Limit: höchstens 30 pro Stunde (" .. tot .. ")")
   K.ns.Comm.Now = function() return base + 3700 end
   sendQ("Berta", Q("n001", 3000, 1, "K", "", ""))
-  check(#list("in") == 31 or #list("in") == 30, "nach einer Stunde wieder Annahme")
+  check(#list("in") == 31, "nach einer Stunde wieder Annahme (31 = 30 + 1 neue)")
   K.ns.Comm.Now = function() return base end
 
   -- Obergrenze 50, älteste erledigte zuerst
@@ -1305,7 +1322,7 @@ do
   inject(K, "WHISPER", "Anna-Forever", "R:zzzz:A")
   StaticPopup_Show = oldStatic
   check(#CHAT == 0 and popups == 0, "keine Chatzeile, kein Popup bei Anfrage/Antwort/Fehler (" .. #CHAT .. ")")
-  check(next(K.ns.Comm.errors or {}) == nil or (type(K.ns.Comm.errors) == "number" and K.ns.Comm.errors == 0) or true, "Handler ohne Fehler")
+  check(#K.ns.Comm.errors == 0, "Handler ohne Fehler (Comm.errors leer)")
 
   -- Debug: Zahlen, nie Namen oder Texte
   local dbg = table.concat(rq(K.ns.Sync.DebugLines), "\n")
@@ -1314,7 +1331,162 @@ do
   CHAT = {}
 
   -- Unbekannter Tab bei Stilwechsel
-  check(true, "Stilwechsel mit Tab 'char': siehe mock_modern")
+  -- (v0.16.1: der Platzhalter check(true, "Stilwechsel ...") ist gestrichen; der Stilwechsel wird in mock_modern geprüft)
+  -- v0.16.1: Alter Empfänger = Nachbau des 0.14.0-Codes (onHello liest nur f[4]=="r", unbekannte Typen enden still)
+  local function oldRecv(text)
+    local f = {} for p in (text .. ":"):gmatch("([^:]*):") do f[#f + 1] = p end
+    if text:sub(2, 2) ~= ":" then return "format" end
+    local t = text:sub(1, 1)
+    if t == "H" then
+      local proto = tonumber(f[2])
+      if not proto or type(f[3]) ~= "string" or #f[3] > 16 or not f[3]:match("^[%w%.%-_]*$") then return "reject" end
+      if f[4] == "r" or proto ~= 1 then return "noreply" end
+      return "reply"
+    elseif t == "S" or t == "G" or t == "D" then return "handled" end
+    return "ignored" -- unbekannter Typ (Q/R/Z): still ignorieren
+  end
+  check(oldRecv("Q:a1b2:5:1:K::") == "ignored" and oldRecv("R:a1b2:A") == "ignored" and oldRecv("Z:x:y") == "ignored", "0.14.0-Code: Q/R/Z werden still ignoriert")
+  check(oldRecv(K.ns.Sync.HelloText(true)) == "noreply", "0.14.0-Code: unser Antwort-Hello (:r) löst keine Antwortflut aus")
+  check(oldRecv("H:1:0.16.1:r:REQ") == "noreply" and oldRecv("H:1:0.16.1:REQ") == "reply" and oldRecv("H:1:0.16.1") == "reply", "0.14.0-Code: Hello mit :REQ wie ohne behandelt")
+
+  -- v0.16.1 (W1): Antwort an offline Anfrager vormerken und beim nächsten Hello genau einmal nachsenden
+  K.db.requests.list = {} K.db.requests.outAt = {} R.state.rin = {} R.state.rinAll = {}
+  sendQ("Carl", Q("w101", 7101, 1, "K", "", "")) -- Carl ist im Roster offline
+  local w1 = list("in")[1]
+  for _ = 1, 40 do on(K, K.ns.Comm.Tick, 1) end net = {}
+  check(rq(R.Respond, w1, "accept") == true and w1.status == "accepted", "W1: Annehmen funktioniert lokal auch bei offline Anfrager")
+  for _ = 1, 20 do on(K, K.ns.Comm.Tick, 1) end
+  local toCarl = 0 for _, m in ipairs(net) do if m.chan == "WHISPER" and (m.target or ""):match("^Carl") and m.text:sub(1, 2) == "R:" then toCarl = toCarl + 1 end end
+  check(toCarl == 0 and w1.replyPending == "A" and not w1.replyFailed, "W1: offline Anfrager: keine Antwort gesendet, vorgemerkt (" .. toCarl .. ")")
+  net = {}
+  inject(K, "GUILD", "Carl-Forever", "H:1:0.16.1:REQ")
+  for _ = 1, 30 do on(K, K.ns.Comm.Tick, 1) end
+  local nR = 0 for _, m in ipairs(net) do if m.chan == "WHISPER" and (m.target or ""):match("^Carl") and m.text == "R:w101:A" then nR = nR + 1 end end
+  check(nR == 1 and w1.replyPending == nil, "W1: beim Hello des Anfragers genau einmal nachgesendet (" .. nR .. ")")
+  net = {}
+  inject(K, "GUILD", "Carl-Forever", "H:1:0.16.1:REQ")
+  for _ = 1, 30 do on(K, K.ns.Comm.Tick, 1) end
+  nR = 0 for _, m in ipairs(net) do if m.text == "R:w101:A" then nR = nR + 1 end end
+  check(nR == 0, "W1: zweites Hello sendet nicht noch einmal")
+
+  -- W1: Wiederholung nach 60 s prüft erneut (Ziel inzwischen offline: nicht senden, 'nicht zugestellt')
+  K.db.requests.outAt = {}
+  local realSend, realOnline = K.ns.Comm.Send, K.ns.Sync.OnlineState
+  local sendCalls = 0
+  K.ns.Comm.Send = function(...) sendCalls = sendCalls + 1 return false end
+  local okS, eS = rq(R.Send, crafter, { id = 7201, name = "retry" }, 1)
+  check(okS == true and eS.status == "open" and sendCalls == 1 and R.state.stats.retried >= 1, "W1: erster Versuch scheitert, Wiederholung vorgemerkt")
+  K.ns.Sync.OnlineState = function() return false end
+  for _ = 1, 70 do on(K, K.ns.Comm.Tick, 1) end
+  check(sendCalls == 1 and eS.status == "undelivered", "W1: Wiederholung: Ziel offline -> nicht gesendet, Status 'nicht zugestellt' (" .. sendCalls .. "/" .. tostring(eS.status) .. ")")
+  -- Ziel bleibt online, Senden scheitert immer: höchstens 1 Wiederholung
+  K.ns.Sync.OnlineState = realOnline
+  K.db.requests.outAt = {}
+  sendCalls = 0
+  local okT, eT = rq(R.Send, crafter, { id = 7202, name = "retry2" }, 1)
+  for _ = 1, 200 do on(K, K.ns.Comm.Tick, 1) end
+  check(okT == true and sendCalls == 2 and eT.status == "undelivered", "W1: höchstens eine Wiederholung, dann Markierung (" .. sendCalls .. "/" .. tostring(eT.status) .. ")")
+  K.ns.Comm.Send = realSend
+
+  -- W2: Sync aus -> kein Knopf, keine Antworten
+  K.db.requests.outAt = {}
+  rq(function() K.ns.Settings().syncEnabled = false end)
+  local rch, rwhy = rq(R.Reach, crafter)
+  check(not rch and rwhy == "syncoff", "W2: Sync aus: Knopf nicht angeboten (Grund syncoff)")
+  check(select(2, rq(R.Send, crafter, { id = 7301, name = "x" }, 1)) == "syncoff", "W2: Sync aus: Senden abgelehnt")
+  K.db.requests.list = {} R.state.rin = {} R.state.rinAll = {}
+  sendQ("Anna", Q("w201", 7302, 1, "K", "", ""))
+  local w2 = list("in")[1]
+  net = {}
+  if w2 then rq(R.Respond, w2, "accept") end
+  for _ = 1, 20 do on(K, K.ns.Comm.Tick, 1) end
+  local sentR = 0 for _, m in ipairs(net) do if m.text:sub(1, 2) == "R:" or m.text:sub(1, 2) == "Q:" then sentR = sentR + 1 end end
+  check(sentR == 0 and (not w2 or w2.replyPending == "A"), "W2: Sync aus: Antwort wird nicht gesendet, nur vorgemerkt (" .. sentR .. ")")
+  rq(function() K.ns.Settings().syncEnabled = true end)
+
+  -- W3: REQ nur im Modern-Stil und bei Annahme an
+  local realStyle = K.ns.ActiveStyle
+  K.ns.ActiveStyle = function() return "modern" end
+  check(on(K, K.ns.Sync.HelloText, false):find(":REQ$") ~= nil, "W3: Modern + Annahme an: REQ")
+  K.ns.ActiveStyle = function() return "blizzard" end
+  check(on(K, K.ns.Sync.HelloText, false):find("REQ", 1, true) == nil, "W3: Blizzard-Stil: keine REQ-Meldung")
+  K.ns.ActiveStyle = function() return "flat" end
+  check(on(K, K.ns.Sync.HelloText, true):find("REQ", 1, true) == nil, "W3: Klassisch-Stil: keine REQ-Meldung (auch im Antwort-Hello)")
+  K.ns.ActiveStyle = realStyle
+
+  -- W4: Twink. Anfrage galt "Kai"; auf dem Twink "Zwei Twink" erscheint sie nicht und läßt sich nicht beantworten.
+  K.db.requests.list = {} R.state.rin = {} R.state.rinAll = {} K.db.requests.outAt = {}
+  sendQ("Anna", Q("t001", 7401, 1, "K", "", ""))
+  local t1 = list("in")[1]
+  check(t1 and t1.me == "Kai", "W4: eingehende Anfrage merkt den gemeinten Char (" .. tostring(t1 and t1.me) .. ")")
+  local oldName = K.name
+  K.name = "Zwei Twink"
+  check(#list("in") == 0 and rq(R.Unseen) == 0 and rq(R.Counts, "in").all == 0, "W4: auf dem Twink ist die Anfrage nicht sichtbar/gezählt")
+  check(select(2, rq(R.Respond, t1, "accept")) == "char" and t1.status == "open", "W4: Twink kann nicht antworten (Antwort käme vom falschen Namen)")
+  -- Anfragen des Twinks selbst: Antwort von Anna kommt beim Twink an und wird zugeordnet
+  local okTw, eTw = rq(R.Send, crafter, { id = 7402, name = "twinkrezept" }, 1)
+  check(okTw == true and eTw.me == "Zwei Twink", "W4: ausgehende Anfrage merkt den sendenden Char")
+  inject(K, "WHISPER", "Anna-Forever", "R:" .. eTw.id .. ":A")
+  check(eTw.status == "accepted", "W4: Antwort an den Twink wird angenommen (nicht verworfen)")
+  K.name = oldName
+  check(#list("out") == 0, "W4: zurück auf dem Hauptchar ist die Twink-Anfrage nicht sichtbar")
+  check(#list("in") == 1 and rq(R.Respond, t1, "accept") == true and t1.status == "accepted", "W4: Hauptchar sieht und beantwortet seine Anfrage")
+  K.name = "Zwei Twink"
+  local dropsR = R.state.stats.respIgnored
+  inject(K, "WHISPER", "Anna-Forever", "R:" .. eTw.id .. ":X")
+  check(eTw.status == "done", "W4: Twink: weitere Antwort greift")
+  K.name = oldName
+  inject(K, "WHISPER", "Anna-Forever", "R:" .. eTw.id .. ":D1")
+  check(eTw.status == "done" and R.state.stats.respIgnored == dropsR + 1, "W4: Hauptchar: Antwort auf Twink-Eintrag wird nicht zugeordnet")
+
+  -- W5: Duplikat darf angenommenen Auftrag nicht überschreiben, zählt ins Limit; nach Löschen wieder 'open'
+  K.db.requests.list = {} R.state.rin = {} R.state.rinAll = {}
+  sendQ("Carl", Q("d001", 7501, 2, "K", "1001^3", "alt"))
+  local d1 = list("in")[1]
+  rq(R.Respond, d1, "accept")
+  local dup0, rate0 = R.state.drops.dup, #(R.state.rin["Carl"] or {})
+  sendQ("Carl", Q("d002", 7501, 9, "Neu", "1002^9", "neu"))
+  check(#list("in") == 1 and d1.status == "accepted" and d1.qty == 2 and d1.rem == "d001" and d1.note == "alt" and d1.items[1].id == 1001, "W5: Duplikat überschreibt angenommenen Auftrag nicht")
+  check(R.state.drops.dup == dup0 + 1 and #R.state.rin["Carl"] == rate0 + 1, "W5: Duplikat wird gezählt und zählt ins Stundenlimit")
+  rq(R.Remove, d1)
+  sendQ("Carl", Q("d003", 7501, 4, "K", "", ""))
+  local d3 = list("in")[1]
+  check(#list("in") == 1 and d3 and d3.status == "open" and d3.rem == "d003" and d3.new == true, "W5: nach Löschen durch den Anfrager gibt es wieder einen offenen Eintrag (Annehmen sichtbar)")
+  sendQ("Carl", Q("d004", 7501, 5, "K", "", "neu"))
+  check(d3.qty == 5 and d3.rem == "d004" and d3.status == "open", "W5: offenes Duplikat wird aktualisiert")
+  -- W5: Flut aus Duplikaten läuft ins Limit
+  for i = 1, 15 do sendQ("Carl", Q("f" .. string.format("%03d", i), 7501, 1, "K", "", "")) end
+  check(#R.state.rin["Carl"] == 10, "W5: Duplikat-Flut wird durch das Stundenlimit gestoppt (" .. #R.state.rin["Carl"] .. ")")
+
+  -- K6: höchstens 10 gespeicherte Einträge je Absender
+  K.db.requests.list = {} R.state.rin = {} R.state.rinAll = {}
+  for i = 1, 10 do K.db.requests.list[i] = { dir = "in", id = "k" .. string.format("%03d", i), peer = "Zed", rid = 8000 + i, qty = 1, name = "", items = {}, note = "", at = 1000 + i, status = "open", me = "Kai" } end
+  local sd = R.state.drops.sender
+  sendQ("Zed", Q("k100", 8100, 1, "K", "", ""))
+  check(#list("in") == 10 and R.state.drops.sender == sd + 1, "K6: 11. Eintrag desselben Absenders verworfen (Absender-Platz)")
+  K.db.requests.list[3].status = "done"
+  sendQ("Zed", Q("k101", 8101, 1, "K", "", ""))
+  check(#list("in") == 10 and not (function() for _, x in ipairs(K.db.requests.list) do if x.rid == 8003 then return true end end end)(), "K6: erledigter Eintrag des Absenders macht Platz")
+
+  -- W6: Schalter-Wechsel: Hello entprellt (30 s) und als Antwort-Hello (:r)
+  R.state.annAt, R.state.annPending = nil, false
+  -- Comm.Now war oben eingefroren: für diesen Test mitlaufen lassen (Uhr = Tick-Zeit)
+  local tnow = 100000
+  K.ns.Comm.Now = function() return tnow end
+  local function tick(n) for _ = 1, n do tnow = tnow + 1 on(K, K.ns.Comm.Tick, 1) end end
+  tick(30) net = {}
+  rq(R.SetEnabled, false) rq(R.SetEnabled, true) rq(R.SetEnabled, false) rq(R.SetEnabled, true)
+  tick(10)
+  local hs = {} for _, m in ipairs(net) do if m.chan == "GUILD" and m.text:sub(1, 2) == "H:" then hs[#hs + 1] = m.text end end
+  check(#hs == 1 and hs[1]:find(":r", 1, true) ~= nil, "W6: vier Schalterwechsel -> 1 Hello sofort, mit :r (" .. #hs .. ")")
+  tick(40)
+  hs = {} for _, m in ipairs(net) do if m.chan == "GUILD" and m.text:sub(1, 2) == "H:" then hs[#hs + 1] = m.text end end
+  check(#hs == 2 and hs[2]:find(":r", 1, true) ~= nil, "W6: danach genau 1 nachgeholtes Hello nach >= 30 s (" .. #hs .. ")")
+  tick(100)
+  hs = {} for _, m in ipairs(net) do if m.chan == "GUILD" and m.text:sub(1, 2) == "H:" then hs[#hs + 1] = m.text end end
+  check(#hs == 2, "W6: danach nichts mehr (keine Dauerschleife)")
+  K.ns.Comm.Now = function() return base end
+  CHAT = {}
 
   -- Quelltext-Regeln
   local f = assert(io.open(ROOT .. "/Requests.lua", "rb")) local src = f:read("a") f:close()

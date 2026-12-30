@@ -728,7 +728,9 @@ end
 -- v0.15.0: Fähigkeits-Flag ":REQ" am Ende = "nimmt Anfragen über das Addon an". Ältere Versionen lesen nur ":r" an
 -- Stelle 4 und ignorieren alles andere; ein Hello ohne ":r" beantworten sie wie bisher.
 local function helloText(reply)
-  local req = ns.Requests and ns.Requests.Enabled and ns.Requests.Enabled()
+  -- v0.16.1 (W3): REQ nur melden, wenn Anfragen auch ankommen können: Annahme an UND Modern-Stil aktiv (nur dort gibt es
+  -- die Seite "Mein Charakter"); sonst würden Anfragen unbemerkt in der Datenbank landen.
+  local req = ns.Requests and ns.Requests.Accepting and ns.Requests.Accepting()
   return "H:" .. PROTO .. ":" .. ver() .. (reply and ":r" or "") .. (req and ":REQ" or "")
 end
 Sync.HelloText = helloText
@@ -851,6 +853,8 @@ local function onHello(sender, channel, text)
   end
   p.proto, p.ver, p.req = proto, v, req
   if channel == "GUILD" then p.viaGuild = true end
+  -- v0.16.1 (W1): ein Hello im Gildenkanal beweist "online + Mitglied": vorgemerkte Antworten einmal nachsenden
+  if req and channel == "GUILD" and proto == PROTO and ns.Requests and ns.Requests.OnPeerHello then pcall(ns.Requests.OnPeerHello, sender) end
   if ns.Update and ns.Update.Seen then pcall(ns.Update.Seen, sender, v) end -- Update-Hinweis (nur Version, geprüft)
   if reply or channel ~= "GUILD" or proto ~= PROTO then return end
   local s, clock = short(sender), Comm.Now()
@@ -997,7 +1001,10 @@ function Sync.OnMessage(prefix, text, channel, sender)
     end
     return reject("Whisper von Nichtmitglied")
   end
-  if not allow(sender) then ns.Log("WARN", "Sync Rate-Limit: " .. short(sender)) return reject("Rate-Limit") end
+  if not allow(sender) then
+    -- v0.16.1: nie Namen ins Log bei Flut (nur Zähler in rejects/Debug)
+    return reject("Rate-Limit")
+  end
   if text:sub(2, 2) ~= ":" then return reject("Format") end
   local h = HANDLERS[text:sub(1, 1)]
   if not h then return end -- unbekannter Typ (neuere Version): still ignorieren

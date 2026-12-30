@@ -224,7 +224,10 @@ Nur Kontaktaufnahme: kein Handel, nichts wird automatisch in Chat oder Post gesc
   nicht gezählt; Sender 10/h; 50 Einträge (älteste erledigte zuerst, sonst wird Neues verworfen); Ablauf nach 7 Tagen.
 - **Sperre**: global (`settings.acceptRequests`, Standard an; aus = kein `:REQ`, Eingehendes verworfen) und pro Absender
   (`db.requests.blocked`, <= 100, volle Charnamen; still verworfen, bestehende Einträge entfernt). Verwaltung in den Einstellungen.
-- **Zustellung**: Fehlschlag -> Status "nicht zugestellt"; höchstens 1 Wiederholung nach 60 s.
+- **Zustellung** (v0.16.1): Vor jedem Sendeversuch wird geprüft: Sync an, Ziel Gildenmitglied und laut Roster online. Sonst wird nicht gesendet
+  (Anfrage: Status "nicht zugestellt"; Antwort: vorgemerkt bis Ablauf, einmaliger Nachversand beim nächsten Hello des Peers). Höchstens 1 Wiederholung nach 60 s.
+  **Ehrlich:** Mit ChatThrottleLib gibt es keine Zustellbestätigung. "Nicht zugestellt" heißt nur: Gegenstelle laut Roster offline bzw. Sync aus;
+  ein "gesendet" ist keine Garantie, dass die Nachricht angekommen ist.
 - **Debug**: Abschnitt "Anfragen (Addon)" mit Zahlen (nie Namen/Texte).
 - **Grenzen / später**: Platzhalter "Gesuchte Rezepte" (Quest-/Wiki-Links, Datenquelle offen) — nicht in dieser Version.
 

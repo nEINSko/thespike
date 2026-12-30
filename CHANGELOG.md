@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.16.1 (31.12.2026)
+- Anfragen gehen nur an Handwerker, die online sind. Twinks klappen jetzt.
+
 ## 0.16.0 (31.12.2026)
 - Neu: Einkaufslisten teilen. „Teilen“ zeigt einen Code, „Importieren“ liest ihn.
 

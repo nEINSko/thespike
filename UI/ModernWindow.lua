@@ -549,7 +549,7 @@ local function BuildSettings(page, f)
   v.blockedBtn = W.Button(v.blockedRow, L.SET_BLOCKED_PICK, 140, "default", function(self)
     local items = {}
     for i, n in ipairs(ns.Requests and ns.Requests.Blocked() or {}) do
-      if i > 12 then break end
+      if i > 12 then break end -- v0.15.1 (K5): Menü zeigt 12; nach dem Entsperren rücken die nächsten nach (Hinweis am Knopf)
       items[#items + 1] = { key = n, label = string.format(L.SET_UNBLOCK, n) }
     end
     if #items == 0 then return end
@@ -589,7 +589,7 @@ local function BuildSettings(page, f)
     v.updateChat.sw.SetOn(ns.Update and ns.Update.ChatEnabled() or false)
     v.requests.sw.SetOn(ns.Requests and ns.Requests.Enabled() or false)
     local nb = ns.Requests and #ns.Requests.Blocked() or 0
-    v.blockedBtn.SetLabel(nb > 0 and (L.SET_BLOCKED_PICK .. " " .. nb) or L.SET_BLOCKED_NONE)
+    v.blockedBtn.SetLabel(nb > 12 and string.format(L.SET_BLOCKED_PICK_MORE, nb) or (nb > 0 and (L.SET_BLOCKED_PICK .. " " .. nb) or L.SET_BLOCKED_NONE))
     v.blockedBtn.SetEnabled(nb > 0)
     loading = false
   end

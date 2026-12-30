@@ -146,7 +146,12 @@ function UI.BuildModernChar(p)
   tab.bBlock = Btn(L.REQ_BLOCK, 80, "default", function(_, e)
     local peer = e.peer
     W.Confirm(Host(), L.REQ_BLOCK_TITLE, string.format(L.REQ_BLOCK_TEXT, peer), L.REQ_BLOCK, L.MD_CANCEL, function()
-      R.Block(peer)
+      local ok, why = R.Block(peer)
+      if not ok then
+        -- v0.15.1 (K5): Sperrliste voll: sichtbar melden, nichts verwerfen
+        if why == "full" then tab.counts:SetText(L.REQ_BLOCK_FULL) end
+        return
+      end
       tab.sel = nil
       tab.Redraw()
     end)
@@ -191,7 +196,7 @@ function UI.BuildModernChar(p)
     tab.list:SetData(rows, true)
     tab.empty:SetShown(#rows == 0)
     if #rows == 0 then tab.empty:SetText(L.REQ_EMPTY .. "\n" .. L.REQ_EMPTY_HINT) end
-    tab.clear:SetEnabled(c.done > 0 or (R.Counts("in").done + R.Counts("out").done) > 0)
+    tab.clear.SetEnabled(c.done > 0 or (R.Counts("in").done + R.Counts("out").done) > 0) -- v0.15.1 (K4): Punkt, kein Doppelpunkt
     tab.RefreshButtons()
     local w = ns.Modern and ns.Modern.Peek and ns.Modern.Peek()
     if w and w.RefreshNav then w.RefreshNav() end
@@ -199,7 +204,8 @@ function UI.BuildModernChar(p)
 
   function tab.Refresh()
     tab.Redraw()
-    if R then R.MarkSeen() end -- gesehen, sobald die Seite offen ist (Punkt am Menüeintrag verschwindet)
+    -- v0.15.1 (K3): erst als gesehen markieren, wenn die Seite wirklich sichtbar ist (Fenster zu = nichts gesehen)
+    if R and p:IsVisible() then R.MarkSeen() end
   end
   function tab.Leave() pcall(W.CloseMenu) end
   p:SetScript("OnHide", function() pcall(W.CloseMenu) end)
@@ -207,7 +213,7 @@ function UI.BuildModernChar(p)
   -- Änderungen von außen (Antwort, neue Anfrage): nur neu zeichnen, solange die Seite sichtbar ist
   local w = ns.Modern and ns.Modern.Peek and ns.Modern.Peek()
   tab.owner = w
-  function tab.OnChange() if p:IsShown() then tab.Redraw() R.MarkSeen() end end
+  function tab.OnChange() if p:IsVisible() then tab.Redraw() R.MarkSeen() end end
 
   function tab.Layout()
     tab.list.Layout()
