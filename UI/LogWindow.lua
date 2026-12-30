@@ -43,6 +43,50 @@ local function Fill(f)
   f.edit:SetHeight(math.max(260, (lines + 2) * 13))
 end
 
+-- Hauptfenster (je Stil) suchen, das gerade offen ist; alles per pcall.
+local function MainWindow()
+  for _, key in ipairs({ "Modern", "Blizz", "Flat" }) do
+    local m = ns[key]
+    if m and m.Peek then
+      local ok, w = pcall(m.Peek)
+      if ok and type(w) == "table" and w.IsShown and w:IsShown() then return w end
+    end
+  end
+end
+
+-- Neben das Hauptfenster setzen (rechts, sonst links, sonst darüber versetzt); ohne Hauptfenster: Mitte.
+local function Place(f)
+  local main = MainWindow()
+  f:ClearAllPoints()
+  local ok = main and pcall(function()
+    local pw = UIParent:GetWidth() or 0
+    local ms = (main.GetScale and main:GetScale()) or 1
+    local l, r = main:GetLeft(), main:GetRight()
+    if not l or not r then error("keine Geometrie") end
+    local fs = (f.GetScale and f:GetScale()) or 1
+    if fs <= 0 then fs = 1 end
+    -- Koordinaten in UIParent-Einheiten (Hauptfenster kann skaliert sein)
+    l, r = l * ms, r * ms
+    local lw = W * fs
+    if pw - r >= lw + 12 then
+      f:SetPoint("TOPLEFT", main, "TOPRIGHT", 8, 0)
+    elseif l >= lw + 12 then
+      f:SetPoint("TOPRIGHT", main, "TOPLEFT", -8, 0)
+    else
+      -- kein Platz: darüber, nach unten rechts versetzt, höher geschichtet
+      f:SetPoint("CENTER", main, "CENTER", 40, -40)
+      if f.SetFrameStrata then f:SetFrameStrata("FULLSCREEN_DIALOG") end
+      if f.SetFrameLevel and main.GetFrameLevel then f:SetFrameLevel((main:GetFrameLevel() or 1) + 30) end
+      return
+    end
+    if f.SetFrameStrata then f:SetFrameStrata("DIALOG") end
+  end)
+  if not ok then
+    f:ClearAllPoints()
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+  end
+end
+
 local function SelectAll(f)
   if f.edit.SetFocus then f.edit:SetFocus() end
   if f.edit.HighlightText then f.edit:HighlightText() end
@@ -117,7 +161,7 @@ local function Build()
   close:SetScript("OnClick", Guard(function() f:Hide() end))
   f.closeButton = close
 
-  f:SetScript("OnShow", Guard(function(self) Fill(self) SelectAll(self) end))
+  f:SetScript("OnShow", Guard(function(self) Place(self) Fill(self) SelectAll(self) end))
   f:SetScript("OnHide", Guard(function(self)
     if self.StopMovingOrSizing then self:StopMovingOrSizing() end
     if self.edit.ClearFocus then self.edit:ClearFocus() end

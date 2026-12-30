@@ -1,5 +1,11 @@
 # Patchnotes
 
+## 0.11.1 (30.12.2026)
+- Patchnotes im neuen Modern-Stil, einklappbar.
+- Größeres Logo in der Seitenleiste.
+- Das Debug-Log-Fenster öffnet jetzt neben dem Hauptfenster.
+- Fehler auf der Rezepte-Seite im Modern-Stil behoben.
+
 ## 0.11.0 (29.12.2026)
 - Neuer Stil 'Modern' (unter Einstellungen wählbar).
 - Dunkles Design mit Gold-Akzent; Farbschema und Akzent sind einstellbar.

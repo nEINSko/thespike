@@ -4,6 +4,12 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.11.1", date = "30.12.2026", items = {
+    "Patchnotes im neuen Modern-Stil, einklappbar.",
+    "Größeres Logo in der Seitenleiste.",
+    "Das Debug-Log-Fenster öffnet jetzt neben dem Hauptfenster.",
+    "Fehler auf der Rezepte-Seite im Modern-Stil behoben.",
+  } },
   { version = "0.11.0", date = "29.12.2026", items = {
     "Neuer Stil 'Modern' (unter Einstellungen wählbar).",
     "Dunkles Design mit Gold-Akzent; Farbschema und Akzent sind einstellbar.",

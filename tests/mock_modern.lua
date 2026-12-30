@@ -198,3 +198,54 @@ check(n2.lastError == nil or not tostring(n2.lastError):find("dependent"), "kein
 
 -- Banner im Modern-Stil
 check(win.updateBanner ~= nil, "Update-Banner im Modern-Fenster")
+
+-- ================= 0.11.1 =================
+do
+  local nm = fresh()
+  nm.Settings().style = "modern"
+  local c = nm.GetChar(true)
+  c.class = "MAGE" c.level = 10
+  c.professions = { { name = "Schneiderei", skill = 5, max = 75, icon = 136249 } }
+  c.recipes = { Schneiderei = { [1] = "Leinenstoffballen", [2] = "Leinenrobe" } }
+  nm.ShowWindow("recipes")
+  local mw2 = nm.Modern.Peek()
+  local function page(key) for _, t in ipairs(mw2.tabs) do if t.key == key then return t.ui end end end
+  -- Punkt 4/5: Rezepte- und Berufe-Seite bauen vollständig (kein "Wrong object type"), Liste gefüllt
+  local rt = page("recipes")
+  check(rt and rt.Refresh and rt.gapCheck ~= false and rt.list, "Modern: Rezepte-Seite vollständig gebaut")
+  check(rt and rt.list and #rt.list.data >= 2, "Modern: Rezeptliste ohne Suche gefüllt (" .. tostring(rt and rt.list and #rt.list.data) .. ")")
+  check(page("profs") and page("profs").Refresh, "Modern: Berufe-Seite vollständig gebaut")
+  check(not tostring(nm.lastError or ""):find("Wrong object"), "Modern: kein 'Wrong object type'")
+  -- Fehlerstelle im Log
+  local oldDS = debugstack
+  debugstack = function() return "Interface\\AddOns\\TheSpike\\UI\\Foo.lua:12: in function <x>\nInterface\\AddOns\\TheSpike\\UI\\Bar.lua:34: in function <y>\n" end
+  local okT, e, where = nm.Try(function() error("boom") end)
+  debugstack = oldDS
+  check(okT == false and where and where:find("UI\\Foo.lua:12", 1, true) and #where <= 160, "Fehlerstelle (debugstack) wird mitgegeben")
+  CHAT = {}
+  nm.ReportError("x", false, "A.lua:1 | B.lua:2")
+  
+  check(#CHAT == 0 or not table.concat(CHAT):find("A.lua", 1, true), "Fehlerstelle nicht im Chat")
+
+  -- Punkt 2: Logo 88 px aus logo-256, Platte dahinter
+  check(mw2.logo and mw2.logo._w == 88 and mw2.logo._h == 88, "Logo 88 px")
+  check(mw2.logoPlate ~= nil, "Logo-Platte vorhanden")
+
+  -- Punkt 1: Patchnotes im Modern-Stil
+  nm.ShowWindow("patchnotes")
+  local pn = page("patchnotes")
+  check(pn and pn.cards and #pn.cards >= 8, "Patchnotes Modern: Karten je Version (" .. tostring(pn and #pn.cards) .. ")")
+  local function openCards() local o = {} for i, cd in ipairs(pn.cards) do if cd.entry and cd.items[1] and cd.items[1].fs._shown then o[#o + 1] = i end end return table.concat(o, ",") end
+  check(openCards() == "1", "Patchnotes Modern: nur neueste offen, ist: " .. openCards())
+  pn.cards[3].head._scripts.OnClick(pn.cards[3].head)
+  check(openCards() == "1,3", "Patchnotes Modern: Klick klappt auf")
+  pn.expandAll._scripts.OnClick(pn.expandAll)
+  check(openCards():find("8", 1, true), "Alle aufklappen")
+  pn.collapseAll._scripts.OnClick(pn.collapseAll)
+  check(openCards() == "", "Alle zuklappen")
+  check(pn.logButton and pn.logButton._scripts.OnClick, "Debug-Log-Knopf auf der Patchnotes-Seite")
+  check(mw2.foot.logButton == nil and mw2.logButton == nil, "kein Debug-Log-Knopf in der Fußzeile")
+  check(pn.scroll._scripts.OnMouseWheel, "Patchnotes Modern: Mausrad")
+  pn.scroll._scripts.OnMouseWheel(pn.scroll, -1)
+  check(nm.lastError == nil or not tostring(nm.lastError):find("Patchnotes"), "Patchnotes Modern: kein Fehler")
+end

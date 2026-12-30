@@ -42,11 +42,33 @@ function ns.Notice(text, level)
   if not ns.Quiet() then ns.Print(text) end
 end
 
+-- Fehlerstelle (erste 2 Zeilen debugstack, höchstens 160 Zeichen) nur fürs Log, nie in den Chat.
+function ns.TraceHandler(e)
+  local where
+  local ds = rawget(_G, "debugstack")
+  if type(ds) == "function" then
+    local ok, s = pcall(ds, 3, 2, 0)
+    if ok and type(s) == "string" then
+      s = s:gsub("Interface\\AddOns\\TheSpike\\", ""):gsub("%s*\n%s*", " | "):gsub("[%s|]+$", "")
+      where = s:sub(1, 160)
+    end
+  end
+  return { msg = e, where = where }
+end
+
+-- pcall mit Fehlerstelle: ok, Fehlertext, Stelle. Bis zu 4 Argumente (Skript-Handler brauchen nicht mehr).
+function ns.Try(fn, a1, a2, a3, a4)
+  local ok, r = xpcall(function() return fn(a1, a2, a3, a4) end, ns.TraceHandler)
+  if ok then return true end
+  if type(r) ~= "table" then r = { msg = r } end
+  return false, r.msg, r.where
+end
+
 local errorLineShown = false
-function ns.ReportError(text, printFull)
+function ns.ReportError(text, printFull, where)
   text = tostring(text)
   ns.lastError = text
-  if ns.Log then ns.Log("ERROR", text) end
+  if ns.Log then ns.Log("ERROR", (where and where ~= "") and (text .. " @ " .. where) or text) end
   if ns.Quiet() then
     if not errorLineShown then
       errorLineShown = true
@@ -56,7 +78,7 @@ function ns.ReportError(text, printFull)
     ns.Print("|cffff4444" .. text .. "|r")
   end
 end
-function ns.ErrorNotice(text) ns.ReportError(text, true) end
+function ns.ErrorNotice(text, where) ns.ReportError(text, true, where) end
 
 -- Löst "A.B.C" sicher in _G auf; gibt Wert oder nil zurück.
 function ns.Resolve(path)

@@ -9,9 +9,9 @@ ns.UI = UI
 
 function UI.Guard(fn)
   return function(...)
-    local ok, err = pcall(fn, ...)
+    local ok, err, where = ns.Try(fn, ...)
     if not ok then
-      ns.ErrorNotice(string.format(L.UI_ERROR, tostring(err)))
+      ns.ErrorNotice(string.format(L.UI_ERROR, tostring(err)), where)
     end
   end
 end

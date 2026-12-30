@@ -34,6 +34,9 @@ function Region:SetWidth(w) self._w = w end
 function Region:SetHeight(h) self._h = h end
 function Region:GetWidth() return self._w end
 function Region:GetCenter() return 500, 400 end
+function Region:GetLeft() return self._left end
+function Region:GetRight() return self._right end
+function Region:GetScale() return self._scale or 1 end
 function Region:SetMinMaxValues(a, b) self._min, self._max = a, b if self._val > b then self._val = b end end
 function Region:SetValue(v) self._val = v if self._scripts.OnValueChanged then self._scripts.OnValueChanged(self, v) end end
 function Region:GetValue() return self._val end
@@ -50,7 +53,8 @@ function Region:GetChecked() return self._checked and true or false end
 function Region:IsMouseEnabled() return true end
 function Region:HookScript(n, fn) local old = self._scripts[n] self._scripts[n] = function(...) if old then old(...) end return fn(...) end end
 Region.SetBackdrop = nil -- wie ohne Mixin; ApplyBackdrop muss auf Textur ausweichen
-function Region:SetFrameStrata() end
+function Region:SetFrameStrata(s) self._strata = s end
+function Region:GetFrameStrata() return self._strata end
 
 -- Anker-Zirkelcheck wie im echten Client ("Cannot anchor to a region dependent on it"):
 -- SetPoint(point, relativeTo, ...) merkt sich relativeTo; Anker auf sich selbst oder auf eine
@@ -66,10 +70,15 @@ local function dependsOn(a, b, seen)
   end
   return false
 end
-function Region:ClearAllPoints() self._anchors = {} end
+function Region:ClearAllPoints() self._anchors = {} self._pt = nil end
 function Region:SetAllPoints(rel) self._anchors = self._anchors or {} end
 function Region:SetPoint(point, rel, ...)
   self._anchors = self._anchors or {}
+  self._pt = { point, rel, ... }
+  -- wie der echte Client: relativeTo muss ein Frame/Region sein, kein Lua-Wrapper (Proxy) ohne Frame-Identität
+  if rel ~= nil and type(rel) ~= "string" and type(rel) ~= "number" and not (type(rel) == "table" and getmetatable(rel) == Region) then
+    error("CheckButton:SetPoint(): Wrong object type for function", 2)
+  end
   if type(rel) == "table" and rel ~= self._parent then
     if rel == self or dependsOn(rel, self) then
       error("Action[SetPoint] failed because[Cannot anchor to a region dependent on it]", 2)
@@ -166,7 +175,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 29, "TOC hat 29 Lua-Dateien, hat " .. #toc)
+check(#toc == 30, "TOC hat 30 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -652,6 +661,29 @@ lw.regenButton._scripts.OnClick(lw.regenButton)
 check(hl == hl0 + 1 and focus == fo0 + 1 and lw:IsShown(), "Neu erzeugen markiert wieder")
 lw.closeButton._scripts.OnClick(lw.closeButton) check(not lw:IsShown(), "Schließen-Button")
 check(UISpecialFrames[#UISpecialFrames] == "TheSpikeLogFrame" or (function() for _, n in ipairs(UISpecialFrames) do if n == "TheSpikeLogFrame" then return true end end end)(), "ESC schließt (UISpecialFrames)")
+-- Log-Fenster neben dem Hauptfenster (0.11.1): rechts / links / darüber; ohne Hauptfenster Mitte
+do
+  local fake = CreateFrame("Frame", nil, UIParent)
+  local realPeek = nw.Flat.Peek
+  nw.Flat.Peek = function() return fake end
+  local function open(uiW, l, r)
+    UIParent:SetWidth(uiW) fake._left, fake._right = l, r fake:Show()
+    lw:Hide() lw:Show()
+    return lw._pt, lw:GetFrameStrata()
+  end
+  local pt = open(1920, 400, 1320)               -- rechts frei (600 >= 572)
+  check(pt[1] == "TOPLEFT" and pt[2] == fake and pt[3] == "TOPRIGHT" and pt[4] == 8, "Log rechts vom Hauptfenster bei 1920 px")
+  pt = open(1366, 700, 1340)    -- rechts 26 px, links 700 >= 572 -> links                  -- rechts 26 px, links 420 -> links
+  check(pt[1] == "TOPRIGHT" and pt[2] == fake and pt[3] == "TOPLEFT" and pt[4] == -8, "Log links vom Hauptfenster bei 1366 px")
+  local st
+  pt, st = open(1024, 52, 972)                    -- weder noch -> darüber, versetzt, höhere Strata
+  check(pt[1] == "CENTER" and pt[2] == fake and pt[4] > 0 and pt[5] < 0 and st == "FULLSCREEN_DIALOG", "Log darüber versetzt bei 1024 px")
+  fake:Hide()
+  lw:Hide() lw:Show()
+  check(lw._pt[1] == "CENTER" and lw._pt[2] == UIParent, "ohne Hauptfenster: Mitte")
+  nw.Flat.Peek = realPeek
+  UIParent:SetWidth(1920)
+end
 CHAT = {} SlashCmdList.THESPIKE("log") check(lw:IsShown(), "/spike log öffnet")
 check(#CHAT == 0, "/spike log schreibt nichts in den Chat")
 -- Knopf im Hauptfenster (Blizzard und einfach)
@@ -761,7 +793,7 @@ for _, style in ipairs({ "blizzard", "flat" }) do
   local function headTexts() local t = {} for i, r in ipairs(pt.rows) do if r.head._shown and r.entry then t[#t + 1] = r.title._text end end return t end
   local v1, v2 = pt.entries[1].version, pt.entries[2].version
   check(pt.rows[1].title._text:find("|cffffd100Version " .. v1, 1, true), style .. ": Überschrift gold")
-  check(pt.rows[1].title._text:find("(29.12.2026)", 1, true), style .. ": Datum")
+  check(pt.rows[1].title._text:find("(30.12.2026)", 1, true), style .. ": Datum")
   check(pt.rows[1].title._text:find("Version " .. v1, 1, true) and pt.rows[2].title._text:find("Version " .. v2, 1, true), style .. ": neueste oben")
   check(pt.rows[1].body._shown and pt.rows[1].body._text:find("\226\128\162", 1, true), style .. ": Stichpunkte mit Punkt (neueste offen)")
   check(pt.empty._shown == false, style .. ": 'Keine Patchnotes' versteckt")

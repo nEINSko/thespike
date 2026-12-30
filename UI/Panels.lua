@@ -356,7 +356,7 @@ function UI.BuildRecipesTab(panel, env)
   end
 
   UI.AttachRecipeExtras(tab, main, detail, function(cb, note)
-    cb:SetPoint("LEFT", edit, "RIGHT", 16, 0)
+    cb:SetPoint("LEFT", edit.anchor or edit, "RIGHT", 16, 0)
     note:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 10, 6)
   end)
   env.HookText(edit, function() if env.IsOpen() then tab.Refresh() end end)

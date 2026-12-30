@@ -13,7 +13,9 @@ local WIN_NAME = "TheSpikeModernFrame"
 local WIN_W, WIN_H = 920, 600
 local SIDE_W, HEAD_H, FOOT_H, PAD = 200, 72, 40, 16
 local NAV_H = 40
-local LOGO = "Interface\\AddOns\\TheSpike\\Media\\logo-64"
+local LOGO_BIG = "Interface\\AddOns\\TheSpike\\Media\\logo-256"
+local LOGO_SIZE = 88
+local SIDE_HEAD = 132 -- Höhe des Seitenleisten-Kopfs (Logo + Name + Untertitel); Navigation beginnt darunter
 
 local Modern = {}
 ns.Modern = Modern
@@ -41,6 +43,8 @@ local function LegacyEnv()
       local function Follow() box:ClearAllPoints() box:SetPoint("TOPLEFT", edit, "TOPLEFT", -30, 2) end
       edit.SetSizeOrig = edit.SetSize
       return setmetatable({}, { __index = function(_, k)
+        -- echter Frame für Anker (SetPoint(relativeTo) verträgt keinen Lua-Proxy: "Wrong object type")
+        if k == "anchor" then return box end
         local v = box[k]
         if v ~= nil and (k == "SetPoint" or k == "ClearAllPoints" or k == "SetSize" or k == "SetWidth" or k == "Show"
           or k == "Hide" or k == "SetShown") then
@@ -156,7 +160,14 @@ end
 local function SelectPage(key)
   if not win then return end
   win.activeKey = key
-  if key == "patchnotes" and ns.Patchnotes then ns.Patchnotes.MarkSeen() end
+  if key == "patchnotes" and ns.Patchnotes then
+    -- "NEU"-Chip: ungelesen beim Öffnen, danach als gelesen markiert
+    local okP, pend = pcall(ns.Patchnotes.Pending)
+    for _, t in ipairs(win.tabs) do
+      if t.key == "patchnotes" and t.ui.SetNew then t.ui.SetNew(okP and pend and true or false) end
+    end
+    ns.Patchnotes.MarkSeen()
+  end
   for _, t in ipairs(win.tabs) do t.panel:SetShown(key == t.key) end
   win.settingsPage:SetShown(key == "settings")
   SetNavState()
@@ -256,10 +267,10 @@ local function BuildGuild(panel, env, f)
 
   -- Leerzustand: ein Satz, gedimmt, mittig; Logo als Wasserzeichen
   g.logo = main:CreateTexture(nil, "BACKGROUND")
-  g.logo:SetSize(160, 160)
+  g.logo:SetSize(220, 220)
   g.logo:SetPoint("CENTER", main, "CENTER", 0, -10)
-  pcall(g.logo.SetTexture, g.logo, LOGO)
-  g.logo:SetAlpha(0.04)
+  pcall(g.logo.SetTexture, g.logo, LOGO_BIG)
+  g.logo:SetAlpha(0.06)
   g.empty = T.NewText(main, 13, "textDim", "CENTER")
   g.empty:SetPoint("CENTER", main, "CENTER", 0, -10)
   g.empty:SetWidth(420)
@@ -540,16 +551,25 @@ local function Build()
   T.Fill(side.bg, "sidebar")
   f.side = side
 
+  -- Kopf der Seitenleiste (0.11.1): großes Logo mittig, Platte dahinter, darunter Name + Untertitel.
+  -- Entscheidung: runde Platte (disc-64, Token "control", Alpha 0.9, 100 px) hinter dem Logo, damit der
+  -- dunkle Innenteil nicht mit der Seitenleiste (#0A0D14) verschmilzt; Kopffläche bleibt unverändert.
+  local plate = T.Disc(side, 100, "control", "BACKGROUND")
+  plate:SetPoint("TOP", side, "TOP", 0, -10)
+  plate:SetAlpha(0.9)
+  f.logoPlate = plate
   local logo = side:CreateTexture(nil, "ARTWORK")
-  logo:SetSize(28, 28)
-  logo:SetPoint("TOPLEFT", side, "TOPLEFT", 16, -16)
-  pcall(logo.SetTexture, logo, LOGO)
-  local brand = T.NewText(side, 18, "text", "LEFT")
-  brand:SetPoint("TOPLEFT", logo, "TOPRIGHT", 8, 2)
-  brand:SetPoint("RIGHT", side, "RIGHT", -8, 0)
+  logo:SetSize(LOGO_SIZE, LOGO_SIZE)
+  logo:SetPoint("TOP", side, "TOP", 0, -16)
+  pcall(logo.SetTexture, logo, LOGO_BIG)
+  f.logo = logo
+  local brand = T.NewText(side, 18, "text", "CENTER")
+  brand:SetPoint("TOP", side, "TOP", 0, -(16 + LOGO_SIZE + 8))
+  brand:SetWidth(SIDE_W - 16)
   brand:SetText("The Spike")
-  local sub = T.NewText(side, 11, "textDim", "LEFT")
-  sub:SetPoint("TOPLEFT", brand, "BOTTOMLEFT", 0, -1)
+  local sub = T.NewText(side, 11, "textDim", "CENTER")
+  sub:SetPoint("TOP", brand, "BOTTOM", 0, -2)
+  sub:SetWidth(SIDE_W - 16)
   sub:SetText(L.MD_SUB)
 
   f.nav = {}
@@ -582,7 +602,7 @@ local function Build()
     f.nav[#f.nav + 1] = b
     return b
   end
-  for i, n in ipairs(NAV) do NavButton(n.key, n.label, n.glyph, -(72 + (i - 1) * NAV_H)) end
+  for i, n in ipairs(NAV) do NavButton(n.key, n.label, n.glyph, -(SIDE_HEAD + (i - 1) * NAV_H)) end
   f.navSettings = NavButton("settings", "SET_TITLE", "gear", 36, true)
   local ver = T.NewText(side, 11, "textMuted", "LEFT")
   ver:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", 16, 12)
@@ -660,7 +680,7 @@ local function Build()
     chars = function(p) f.chars = BuildGuild(p, env, f) return f.chars end,
     profs = function(p) return UI.BuildProfsTab(p, env) end,
     recipes = function(p) return UI.BuildRecipesTab(p, env) end,
-    patchnotes = function(p) return UI.BuildPatchnotes(p) end,
+    patchnotes = function(p) return UI.BuildModernPatchnotes(p) end,
   }
   for _, n in ipairs(NAV) do
     local panel = CreateFrame("Frame", nil, host)
