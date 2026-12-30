@@ -65,6 +65,47 @@ function UI.GuildModel()
   return m
 end
 
+-- ---------------------------------------------------------------- Klassenauswahl (0.11.2)
+-- Auswahl = Menge { [Token] = true }; leer = keine Einschränkung (alle Klassen). Nur Sitzung, nie gespeichert.
+-- Zähler je Klasse und Gesamtzahl im gewählten Segment (unabhängig von der Klassenauswahl selbst).
+function UI.GuildClassCounts(model, seg)
+  local pool = seg == "own" and model.ownRows or model.rows
+  local per, total = {}, 0
+  for _, r in ipairs(pool or {}) do
+    if seg ~= "online" or r.online then
+      total = total + 1
+      if r.class then per[r.class] = (per[r.class] or 0) + 1 end
+    end
+  end
+  return per, total
+end
+
+function UI.GuildClassCount(sel)
+  local n = 0
+  for _ in pairs(sel) do n = n + 1 end
+  return n
+end
+
+-- Entfernt Klassen, die es nicht mehr gibt. true, wenn etwas entfernt wurde.
+function UI.GuildClassPrune(sel, model)
+  local present, changed = {}, false
+  for _, c in ipairs(model.classes) do present[c.token] = true end
+  for tok in pairs(sel) do
+    if not present[tok] then sel[tok] = nil changed = true end
+  end
+  return changed
+end
+
+-- Schaltet eine Klasse an/aus. Sind danach alle vorhandenen Klassen gewählt, wird die Auswahl geleert
+-- (Anführungszeichen: "alle gewählt" und "keine Einschränkung" sind derselbe Zustand: Chip "Alle").
+function UI.GuildClassToggle(sel, token, model)
+  if not token then return end
+  if sel[token] then sel[token] = nil else sel[token] = true end
+  local all = #model.classes > 0
+  for _, c in ipairs(model.classes) do if not sel[c.token] then all = false break end end
+  if all then for tok in pairs(sel) do sel[tok] = nil end end
+end
+
 local function ZoneText(r)
   if r.online then return r.zone and r.zone or "" end
   if r.dbOnly then return "|cff999999" .. L.G_OFFLINE .. "|r" end
@@ -85,6 +126,7 @@ function UI.GuildRows(model, opts)
   for _, r in ipairs(pool) do
     local keep = true
     if opts.class and r.class ~= opts.class then keep = false end
+    if opts.classes and next(opts.classes) ~= nil and not (r.class and opts.classes[r.class]) then keep = false end
     if keep and text ~= "" and not r.name:lower():find(text, 1, true) then keep = false end
     if keep then
       if r.online then on[#on + 1] = r else off[#off + 1] = r end
@@ -160,7 +202,7 @@ end
 -- ---------------------------------------------------------------- Tab
 -- env: NewList, NewEdit, HookText, rows
 function UI.BuildGuildTab(panel, env)
-  local tab = { seg = "all", class = nil, closed = { on = false, off = true }, mode = "fallback", segBtns = {}, chips = {} }
+  local tab = { seg = "all", sel = {}, closed = { on = false, off = true }, mode = "fallback", segBtns = {}, chips = {} }
   tab.panel = panel
 
   -- Rückfall: die bisherige Liste (eigener Unterrahmen)
@@ -268,10 +310,14 @@ function UI.BuildGuildTab(panel, env)
     local c = tab.chips[i]
     if c then return c end
     c = Button(CHIP_W, function(self)
-      if self.token then
-        if tab.class == self.token then tab.class = nil else tab.class = self.token end
-        tab.Refresh()
+      if self.isAll then
+        for tok in pairs(tab.sel) do tab.sel[tok] = nil end
+      elseif self.token then
+        UI.GuildClassToggle(tab.sel, self.token, tab.model or UI.GuildModel())
+      else
+        return
       end
+      tab.Refresh()
     end)
     c.text:SetWordWrap(false)
     tab.chips[i] = c
@@ -297,21 +343,27 @@ function UI.BuildGuildTab(panel, env)
       b.sel:SetShown(tab.seg == b.key)
     end
     -- Klassen-Chips; gewählte Klasse, die es nicht mehr gibt, wird zurückgesetzt
-    local found = tab.class == nil
+    UI.GuildClassPrune(tab.sel, model)
+    local per, total = UI.GuildClassCounts(model, tab.seg)
+    local noSel = next(tab.sel) == nil
+    local allChip = Chip(1)
+    allChip.isAll, allChip.token = true, nil
+    allChip.text:SetText(string.format("%s %d", L.G_SEG_ALL, total))
+    allChip.sel:SetShown(noSel)
+    allChip:SetShown(#model.classes > 0)
     for i, c in ipairs(model.classes) do
-      local chip = Chip(i)
+      local chip = Chip(i + 1)
+      chip.isAll = nil
       chip.token = c.token
-      chip.text:SetText(UI.ClassColored(c.token, c.label) .. " " .. c.n)
-      chip.sel:SetShown(tab.class == c.token)
+      chip.text:SetText(UI.ClassColored(c.token, c.label) .. " " .. (per[c.token] or 0))
+      chip.sel:SetShown(tab.sel[c.token] == true)
       chip:Show()
-      if tab.class == c.token then found = true end
     end
-    for i = #model.classes + 1, #tab.chips do tab.chips[i].token = nil tab.chips[i]:Hide() end
-    if not found then tab.class = nil end
+    for i = #model.classes + 2, #tab.chips do tab.chips[i].token = nil tab.chips[i].isAll = nil tab.chips[i]:Hide() end
     tab.DoLayout()
     -- Liste
     local text = Text()
-    local data, nOn, nOff = UI.GuildRows(model, { seg = tab.seg, class = tab.class, text = text, closed = tab.closed })
+    local data, nOn, nOff = UI.GuildRows(model, { seg = tab.seg, classes = tab.sel, text = text, closed = tab.closed })
     tab.list2.selected = nil
     tab.list2:SetData(data)
     local msg
@@ -319,6 +371,7 @@ function UI.BuildGuildTab(panel, env)
       if tab.seg == "own" and model.counts.own == 0 then msg = L.G_EMPTY_OWN
       elseif model.counts.all == 0 then
         msg = (ns.Sync and ns.Sync.InGuild and not ns.Sync.InGuild()) and L.G_NO_GUILD or L.G_EMPTY
+      elseif next(tab.sel) ~= nil then msg = L.G_NONE_SEL
       else msg = L.G_NONE end
     end
     tab.empty:SetText(msg or "")

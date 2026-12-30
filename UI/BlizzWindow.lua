@@ -350,6 +350,7 @@ local function Build()
   f.activeKey = f.activeKey or "chars"
   UI.AttachSettings(f, content, { Select = function(key) SelectTab(key) end })
   f.gear:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 8)
+  f.settings.SetBottomInset(26 + 8 + 8) -- Zahnrad (26) + Rand: Einstellungen enden darüber
   -- Update-Banner über der Fußzeile; der Inhalt rückt bei sichtbarem Banner nach oben
   UI.AttachUpdateBanner(f, {
     setPoints = function(b)

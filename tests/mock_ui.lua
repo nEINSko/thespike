@@ -185,6 +185,8 @@ local function fire(ev, ...) ns.frame._scripts.OnEvent(ns.frame, ev, ...) end
 -- Fall 0: leere DB (nil SavedVariables), Realm leer -> Fallback-Key
 fire("ADDON_LOADED", "TheSpike")
 check(ns.loaded, "ADDON_LOADED")
+check(ns.GetStyle() == "modern", "Standardstil bei leerer DB: modern (0.11.2)")
+ns.Settings().style = "flat" -- dieser Block prüft den Einfach-Stil
 check(ns.CharKey() == "Forever-Tester", "CharKey Fallback: " .. tostring(ns.CharKey()))
 check(#ns.GetAllChars() == 0, "leere DB")
 check(ns.ShowWindow(), "ShowWindow bei leerer DB")
@@ -289,9 +291,12 @@ do
   sv.resetButton._scripts.OnClick(sv.resetButton)
   check(ns.GetScale() == 1.15 or ns.GetScale() <= 1.3, "erster Klick fragt nur")
   sv.resetButton._scripts.OnClick(sv.resetButton)
-  check(ns.GetScale() == 1 and ns.ShowPatchnotesOnUpdate() == true and ns.Quiet() == true, "Zurücksetzen")
+  check(ns.GetScale() == 1 and ns.ShowPatchnotesOnUpdate() == false and ns.Quiet() == true, "Zurücksetzen (Patchnotes-Start jetzt Standard aus)")
+  check(ns.GetStyle() == "modern", "Zurücksetzen: Stil = Standard modern")
   check(#ns.GetAllChars() == 64, "Chars bleiben nach Zurücksetzen")
-  gw.gear._scripts.OnClick(gw.gear)
+  if ns.SetStyle then ns.SetStyle("flat") end -- zurück in den Einfach-Stil für die folgenden Blöcke
+  gw = ns.GetWindow() if gw.settingsOn then gw.gear._scripts.OnClick(gw.gear) end
+  w = ns.GetWindow() rt = w.tabs[3].ui
 end
 
 -- v0.8.0: Update-Banner, Minimap-Punkt, Einstellung (einfacher Stil)
@@ -321,6 +326,8 @@ do
   gw.gear._scripts.OnClick(gw.gear)
   TheSpikeDB.update = nil ns.RefreshUpdateUI()
   check(not ban:IsShown() and not mb.updateDot:IsShown(), "ohne gespeicherte Version: alles aus")
+  if ns.SetStyle then ns.SetStyle("flat") end -- das Zurücksetzen oben hat den Standard (modern) gesetzt
+  w = ns.GetWindow() rt = w.tabs[3].ui
 end
 
 SlashCmdList.THESPIKE("find magier")
@@ -351,10 +358,11 @@ _G.TheSpikeMainFrame = nil
 ns2 = {}
 for _, rel in ipairs(toc) do pcall(loadfile_, rel, ns2) end
 ns2.frame._scripts.OnEvent(ns2.frame, "ADDON_LOADED", "TheSpike")
+ns2.Settings().style = "flat"
 check(ns2.ShowWindow("recipes", "x"), "Fenster ohne Templates")
 
 -- ================= v0.3: Blizzard-Stil =================
-local function fresh()
+local function fresh(keepDefault)
   _G.TheSpikeMainFrame, _G.TheSpikeBlizzFrame, _G.TheSpikeModernFrame = nil, nil, nil
   UISpecialFrames = {}
   CHAT = {}
@@ -362,6 +370,8 @@ local function fresh()
   local n = {}
   for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, n) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
   n.frame._scripts.OnEvent(n.frame, "ADDON_LOADED", "TheSpike")
+  -- Die Blöcke unten testen Spiel-/Einfach-Stil; der Standard (modern) hat eigene Tests (fresh(true))
+  if not keepDefault then n.Settings().style = "blizzard" end
   return n
 end
 local function chatCount(pat) local c = 0 for _, m in ipairs(CHAT) do if m:find(pat) then c = c + 1 end end return c end
@@ -372,7 +382,7 @@ installBlizzFuncs() installXML(nil)
 C_Texture = { GetAtlasInfo = function(a) if a == "classicon-mage" then return {} end return nil end }
 local n3 = fresh()
 check(n3.BlizzAvailable(), "Blizzard verfügbar")
-check(n3.ActiveStyle() == "blizzard", "Standardstil Blizzard")
+check(n3.ActiveStyle() == "blizzard", "Stil Blizzard (ausdrücklich gewählt) aktiv")
 local c3 = n3.GetChar(true) c3.class = "MAGE" c3.professions = { { name = "Schneiderei", skill = 5, max = 75, icon = 136249 } } c3.recipes = { Schneiderei = { [1] = "Leinenstoffballen" } } c3.level = 10
 n3.DB().chars["Realm-Bob"] = { class = "WARRIOR", level = 20, professions = {}, recipes = {} }
 check(n3.ShowWindow(), "ShowWindow Blizzard")
@@ -889,10 +899,20 @@ nu.frame._scripts.OnEvent(nu.frame, "PLAYER_ENTERING_WORLD")
 nu.frame._scripts.OnEvent(nu.frame, "PLAYER_ENTERING_WORLD")
 check(chatCount("aktualisiert") == 1, "Chatzeile nur einmal (auch bei /reload-Events), waren " .. chatCount("aktualisiert"))
 check(nu.DB().seenVersion == "0.4.1", "Hinweis allein setzt seenVersion nicht")
-nu.ShowWindow() -- normales Öffnen
-check(nu.GetWindow().activeKey == "patchnotes", "erstes Öffnen nach Update zeigt Patchnotes-Tab")
-check(nu.DB().seenVersion == "0.4.2" and not nu.Patchnotes.Pending(), "danach als gesehen gespeichert")
+nu.ShowWindow() -- normales Öffnen (0.11.2: Standard öffnet im Tab Gilde, nicht bei den Patchnotes)
+check(nu.GetWindow().activeKey == "chars", "erstes Öffnen nach Update: Tab Gilde (Standard)")
+check(nu.Patchnotes.Pending() and nu.Patchnotes.TabLabel():find("ff3030", 1, true), "Punkt bleibt sichtbar, bis Patchnotes angesehen")
+nu.GetWindow():Hide() nu.ShowWindow()
+check(nu.Patchnotes.Pending() and nu.GetWindow().activeKey == "chars", "mehrfaches Öffnen: weiter Gilde, Punkt bleibt")
+nu.GetWindow():Hide() nu.ShowWindow("patchnotes")
+check(nu.GetWindow().activeKey == "patchnotes" and nu.DB().seenVersion == "0.4.2" and not nu.Patchnotes.Pending(), "Tab Patchnotes angesehen: als gesehen gespeichert")
 check(not nu.Patchnotes.TabLabel():find("ff3030", 1, true), "roter Punkt weg")
+-- Einstellung ausdrücklich an: Start in den Patchnotes
+nu.DB().seenVersion = "0.4.1" nu.DB().patchnotesOnUpdate = true
+check(nu.Patchnotes.Pending(), "wieder ungelesen")
+nu.GetWindow():Hide() nu.ShowWindow()
+check(nu.GetWindow().activeKey == "patchnotes", "Einstellung an: erstes Öffnen nach Update zeigt Patchnotes")
+nu.DB().patchnotesOnUpdate = nil
 nu.GetWindow():Hide() nu.ShowWindow("chars")
 nu.ToggleWindow() nu.ToggleWindow()
 check(nu.GetWindow().activeKey == "chars", "zweites Öffnen: normaler Start-Tab")

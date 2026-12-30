@@ -19,16 +19,19 @@ local function FailOnce(key, msg)
   ns.ErrorNotice(msg)
 end
 
--- Gewählter Stil laut Einstellung (Standard: blizzard).
+-- Gewählter Stil laut Einstellung (Standard seit 0.11.2: modern; ausdrücklich gespeicherte Werte bleiben).
 function ns.GetStyle()
   local s = ns.Settings().style
-  return STYLES[s] and s or "blizzard"
+  return STYLES[s] and s or "modern"
 end
 
--- Tatsächlich genutzter Stil.
+-- Tatsächlich genutzter Stil. Fällt Modern aus: Spiel-Stil, dann Einfach.
 function ns.ActiveStyle()
   local st = ns.GetStyle()
-  if st == "modern" and not ns.modernFailed and ns.Modern then return "modern" end
+  if st == "modern" then
+    if not ns.modernFailed and ns.Modern then return "modern" end
+    st = "blizzard"
+  end
   if st == "blizzard" and not ns.blizzFailed and ns.BlizzAvailable and ns.BlizzAvailable() then
     return "blizzard"
   end
@@ -71,8 +74,9 @@ end
 
 -- ShowWindow([tabKey], [suchtext]); true, wenn ein Fenster offen ist.
 function ns.ShowWindow(tabKey, search)
-  -- Nach einem Update zuerst die Patchnotes zeigen (nur wenn kein Tab ausdrücklich gewünscht ist).
-  if tabKey == nil and ns.Patchnotes and ns.Patchnotes.Pending() then tabKey = "patchnotes" end
+  -- Patchnotes nur dann zuerst zeigen, wenn der Nutzer "Patchnotes nach Update zeigen" ausdrücklich eingeschaltet hat.
+  -- Sonst öffnet das Fenster im Tab Gilde; ungelesene Patchnotes zeigt der Punkt am Eintrag/Tab.
+  if tabKey == nil and ns.ShowPatchnotesOnUpdate() and ns.Patchnotes and ns.Patchnotes.Pending() then tabKey = "patchnotes" end
   local style = Active()
   if style == "blizzard" then
     local ok, res, err = pcall(ns.Blizz.Show, tabKey, search)

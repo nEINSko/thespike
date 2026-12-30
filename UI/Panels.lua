@@ -415,21 +415,68 @@ end
 function UI.BuildSettings(parent)
   local v = {}
   local loading = false
-  local PAD, ROW = 10, 40
+  local PAD, ROW = 16, 40 -- Innenrand 16 px (0.11.2)
+  local BOTTOM = 16 -- Rand unter der letzten Karte
   local frame = CreateFrame("Frame", nil, parent)
   frame:SetAllPoints(parent)
   frame:Hide()
   v.frame = frame
 
+  -- Scrollfläche (0.11.2): die Karten sind höher als der Inhaltsbereich (Hilfe-Karte wurde unten abgeschnitten).
+  local scroll
+  for _, tpl in ipairs({ "UIPanelScrollFrameTemplate", false }) do
+    local ok, sf = pcall(CreateFrame, "ScrollFrame", nil, frame, tpl or nil)
+    if ok and sf then scroll = sf break end
+  end
+  scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+  scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -26, 0)
+  -- Unterrand für schwebende Knöpfe im Inhaltsbereich (Spiel-Stil: Zahnrad); Zahnrad ragt so nie in die Knopfspalte
+  function v.SetBottomInset(px)
+    v.bottomInset = px or 0
+    scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -26, v.bottomInset)
+  end
+  local body = CreateFrame("Frame", nil, scroll)
+  local function HostW()
+    local w = parent.GetWidth and parent:GetWidth() or 0
+    if type(w) ~= "number" or w < 200 then w = 736 end
+    return w - 26 - 8
+  end
+  body:SetSize(HostW(), 400)
+  scroll:SetScrollChild(body)
+  v.scroll, v.body = scroll, body
+  local function SetScrollTo(val)
+    local h = (frame.GetHeight and frame:GetHeight()) or 400
+    if type(h) ~= "number" or h < 50 then h = 400 end
+    local max = math.max(0, (v.contentH or 0) - h)
+    val = math.max(0, math.min(max, val))
+    if scroll.SetVerticalScroll then scroll:SetVerticalScroll(val) end
+  end
+  scroll:EnableMouseWheel(true)
+  scroll:SetScript("OnMouseWheel", Guard(function(self, delta)
+    local cur = self.GetVerticalScroll and self:GetVerticalScroll() or 0
+    if type(cur) ~= "number" then cur = 0 end
+    SetScrollTo(cur - delta * 40)
+  end))
+  scroll:SetScript("OnSizeChanged", Guard(function() body:SetWidth(HostW()) end))
+
+  local cards = {}
+  local function Resize()
+    local h = 4
+    for i, c in ipairs(cards) do h = h + (c.y + 6) + (i > 1 and UI.GAP or 0) end
+    v.contentH = h + BOTTOM
+    body:SetHeight(v.contentH)
+  end
+
   local function Card(title, above)
-    local c = CreateFrame("Frame", nil, frame)
+    local c = CreateFrame("Frame", nil, body)
     if above then
       c:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -UI.GAP)
       c:SetPoint("TOPRIGHT", above, "BOTTOMRIGHT", 0, -UI.GAP)
     else
-      c:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4)
-      c:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -4)
+      c:SetPoint("TOPLEFT", body, "TOPLEFT", 4, -4)
+      c:SetPoint("TOPRIGHT", body, "TOPRIGHT", -4, -4)
     end
+    cards[#cards + 1] = c
     local bg = c:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(c)
     SetColor(bg, 0, 0, 0, 0.28)
@@ -446,13 +493,14 @@ function UI.BuildSettings(parent)
       fs:SetText(label)
       local h = NewFont(c, "GameFontDisableSmall")
       h:SetPoint("TOPLEFT", c, "TOPLEFT", PAD, -(y + 16))
-      h:SetWidth(340)
+      h:SetWidth(330)
       h:SetHeight(22)
       if h.SetWordWrap then pcall(h.SetWordWrap, h, true) end
       if h.SetJustifyV then h:SetJustifyV("TOP") end
       h:SetText(hint)
       c.y = y + ROW
       c:SetHeight(c.y + 6)
+      Resize()
       return y
     end
     return c
@@ -559,6 +607,8 @@ function UI.BuildSettings(parent)
 
   function v.Refresh()
     loading = true
+    if scroll.SetVerticalScroll then scroll:SetVerticalScroll(0) end
+    Resize()
     v.sync:SetChecked(ns.Sync and ns.Sync.Enabled() or false)
     v.quiet:SetChecked(ns.Quiet())
     v.minimap:SetChecked(not ns.Settings().minimap.hide)

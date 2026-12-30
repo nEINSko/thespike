@@ -97,6 +97,7 @@ L.MD_DEFAULT_TIP   = "Rechtsklick setzt den Standard."
 L.MD_RESET_TITLE   = "Alle Einstellungen zurücksetzen?"
 L.MD_RESET_TEXT    = "Chars und Rezepte bleiben erhalten."
 L.MD_CANCEL        = "Abbrechen"
+L.MD_CLASS_RESET   = "Zurücksetzen"
 L.RESET_WIN        = "Fensterposition und -größe zurückgesetzt."
 
 L.HELP             = "Befehle: /spike (Fenster) | status | chars | find <Rezept> | sync [an|aus|jetzt] | stil | minimap | quellen | patchnotes | debug | log | ruhig | messen"
@@ -291,3 +292,4 @@ L.G_EMPTY          = "Die Gildenliste ist noch leer. Sie wird gerade vom Spiel g
 L.G_NO_GUILD       = "Du bist in keiner Gilde. Der Tab zeigt Mitglieder, sobald du einer Gilde beitrittst."
 L.G_EMPTY_OWN      = "Noch keine eigenen Chars gespeichert. Einloggen und Berufsfenster öffnen."
 L.G_NONE           = "Keine Mitglieder passen zu diesem Filter."
+L.G_NONE_SEL       = "Keine Mitglieder mit dieser Auswahl."

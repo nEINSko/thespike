@@ -423,8 +423,8 @@ function ns.SetScale(v)
   return v
 end
 
--- Patchnotes nach einem Update automatisch zeigen (Standard: ja)
-function ns.ShowPatchnotesOnUpdate() return ns.Settings().patchnotesOnUpdate ~= false end
+-- Patchnotes nach einem Update automatisch zeigen (Standard seit 0.11.2: aus; nur bei ausdrücklichem "an")
+function ns.ShowPatchnotesOnUpdate() return ns.Settings().patchnotesOnUpdate == true end
 
 -- Alle Einstellungen auf Standard. Chars, Rezepte und Gilden-Daten bleiben unangetastet.
 function ns.ResetSettings()
@@ -440,6 +440,7 @@ function ns.ResetSettings()
   if ns.ResetWindowPlace then ns.ResetWindowPlace() end
   if ns.ApplyScale then ns.ApplyScale() end
   if ns.Theme then pcall(ns.Theme.Apply) end
-  if oldStyle and oldStyle ~= "blizzard" and ns.SetStyle then ns.SetStyle("blizzard") end
+  local newStyle = ns.GetStyle and ns.GetStyle() or nil -- nach dem Zurücksetzen: Standard (modern)
+  if oldStyle and newStyle and oldStyle ~= newStyle and ns.SetStyle then ns.SetStyle(newStyle) end
   return true
 end

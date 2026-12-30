@@ -15,7 +15,10 @@ local SIDE_W, HEAD_H, FOOT_H, PAD = 200, 72, 40, 16
 local NAV_H = 40
 local LOGO_BIG = "Interface\\AddOns\\TheSpike\\Media\\logo-256"
 local LOGO_SIZE = 88
-local SIDE_HEAD = 132 -- Höhe des Seitenleisten-Kopfs (Logo + Name + Untertitel); Navigation beginnt darunter
+-- Höhe des Seitenleisten-Kopfs, aus den echten Maßen abgeleitet (0.11.2): Logo-Oberkante 16, Logo, 8 Abstand,
+-- Name (18 px Schrift = 22 Zeilenhöhe), 2 Abstand, Untertitel (11 px = 13 Zeilenhöhe), 12 Luft. Navigation beginnt darunter.
+local HEAD_TOP, BRAND_GAP, BRAND_LINE, SUB_GAP, SUB_LINE, HEAD_AIR = 16, 8, 22, 2, 13, 12
+local SIDE_HEAD = HEAD_TOP + LOGO_SIZE + BRAND_GAP + BRAND_LINE + SUB_GAP + SUB_LINE + HEAD_AIR -- 161
 
 local Modern = {}
 ns.Modern = Modern
@@ -142,10 +145,54 @@ local function PageTitle(key)
   return ""
 end
 
+-- Gildenname für die Überschrift der Seite Gilde (0.11.2). Quelle: GetGuildInfo("player") (1. Wert, pcall,
+-- nur Text), sonst gespeicherter Name des eigenen Chars, sonst "Gilde". Geheime/fremde Werte -> Rückfall.
+local TITLE_MAX = 28
+function Modern.GuildName()
+  local name
+  if IsInGuild and IsInGuild() == false then return nil end
+  if type(GetGuildInfo) == "function" then
+    local ok, g = pcall(GetGuildInfo, "player")
+    if ok and type(g) == "string" and g ~= "" then name = g end
+  end
+  if not name then
+    local okC, c = pcall(ns.GetChar, false)
+    if okC and type(c) == "table" and type(c.guild) == "string" and c.guild ~= "" then name = c.guild end
+  end
+  return name
+end
+
+-- Kürzt nur bei mehr als TITLE_MAX Zeichen (auf Zeichen, nicht Bytes) mit "..."
+local function ShortTitle(name)
+  local okL, len = pcall(function() return utf8 and utf8.len(name) or #name end)
+  if not okL or not len then len = #name end
+  if len <= TITLE_MAX then return name, false end
+  local okO, cut = pcall(function() return utf8 and utf8.offset(name, TITLE_MAX - 2) end)
+  if not okO or not cut then cut = TITLE_MAX - 1 end
+  return name:sub(1, cut - 1) .. "...", true
+end
+
+local function SetGuildTitle()
+  local name = Modern.GuildName()
+  local text, cut = PageTitle("chars")
+  win.titleFull = nil
+  if name then
+    text, cut = ShortTitle(name)
+    if cut then win.titleFull = name end
+  end
+  win.title:SetText(text)
+  if win.titleHit then win.titleHit:SetShown(win.titleFull ~= nil) end
+end
+Modern.SetGuildTitle = SetGuildTitle
+
 function Modern.UpdateHead()
   if not win then return end
   local key = win.activeKey
-  win.title:SetText(PageTitle(key))
+  if key == "chars" then SetGuildTitle() else
+    win.titleFull = nil
+    win.title:SetText(PageTitle(key))
+    if win.titleHit then win.titleHit:Hide() end
+  end
   local sub = ""
   if key == "chars" then
     local m = win.chars and win.chars.model
@@ -189,7 +236,7 @@ Modern.SelectPage = SelectPage
 
 -- ---------------------------------------------------------------- Gilde (Darstellung; Daten über UI.GuildModel)
 local function BuildGuild(panel, env, f)
-  local g = { seg = "all", class = nil, closed = { on = false, off = true }, mode = "fallback", chips = {} }
+  local g = { seg = "all", sel = {}, closed = { on = false, off = true }, mode = "fallback", chips = {} }
   g.panel = panel
 
   -- Rückfall ohne Roster: die bisherige Liste
@@ -246,6 +293,14 @@ local function BuildGuild(panel, env, f)
   g.chipBox:SetPoint("RIGHT", main, "RIGHT", 0, 0)
   g.chipBox:SetHeight(20)
 
+  -- kleiner Link, nur sichtbar bei aktiver Klassenauswahl (wirkt wie der Chip "Alle")
+  g.reset = W.Button(main, L.MD_CLASS_RESET, 90, "ghost", function()
+    for tok in pairs(g.sel) do g.sel[tok] = nil end
+    g.Refresh()
+  end)
+  g.reset:SetHeight(24)
+  g.reset:SetPoint("TOPRIGHT", main, "TOPRIGHT", 0, -58)
+  g.reset:Hide()
   g.list = UI.ModernList(main, {
     rowH = 28, top = -128, bottom = 0,
     columns = {
@@ -306,8 +361,13 @@ local function BuildGuild(panel, env, f)
     local c = g.chips[i]
     if c then return c end
     c = W.Chip(g.chipBox, 70, "neutral", function(self)
-      if not self.token then return end
-      g.class = (g.class == self.token) and nil or self.token
+      if self.isAll then
+        for tok in pairs(g.sel) do g.sel[tok] = nil end
+      elseif self.token then
+        UI.GuildClassToggle(g.sel, self.token, g.model or UI.GuildModel())
+      else
+        return
+      end
       g.Refresh()
     end)
     g.chips[i] = c
@@ -327,22 +387,29 @@ local function BuildGuild(panel, env, f)
     g.segment.SetLabel("online", string.format("%s %d", L.G_SEG_ONLINE, counts.online))
     g.segment.SetLabel("own", string.format("%s %d", L.G_SEG_OWN, counts.own))
     g.segment.Select(g.seg)
-    local found = g.class == nil
+    UI.GuildClassPrune(g.sel, model)
+    local per, total = UI.GuildClassCounts(model, g.seg)
+    local noSel = next(g.sel) == nil
+    local allChip = Chip(1)
+    allChip.isAll, allChip.token = true, nil
+    allChip.text:SetText(string.format("%s %d", L.G_SEG_ALL, total))
+    allChip.SetKind(noSel and "accent" or "neutral", noSel and "accent" or "text")
+    allChip:SetShown(#model.classes > 0)
     for i, c in ipairs(model.classes) do
-      local chip = Chip(i)
+      local chip = Chip(i + 1)
+      chip.isAll = nil
       chip.token = c.token
-      chip.text:SetText(c.label .. " " .. c.n)
-      local on = g.class == c.token
+      chip.text:SetText(c.label .. " " .. (per[c.token] or 0))
+      local on = g.sel[c.token] == true
       chip.SetKind(on and "accent" or "neutral", on and "accent" or "text")
       chip:Show()
-      if on then found = true end
     end
-    for i = #model.classes + 1, #g.chips do g.chips[i].token = nil g.chips[i]:Hide() end
-    if not found then g.class = nil end
+    for i = #model.classes + 2, #g.chips do g.chips[i].token = nil g.chips[i].isAll = nil g.chips[i]:Hide() end
+    g.reset:SetShown(not noSel)
     g.DoLayout()
     local text = f.search and f.search.GetText() or ""
     text = text:gsub("^%s+", ""):gsub("%s+$", "")
-    local data, nOn, nOff = UI.GuildRows(model, { seg = g.seg, class = g.class, text = text, closed = g.closed })
+    local data, nOn, nOff = UI.GuildRows(model, { seg = g.seg, classes = g.sel, text = text, closed = g.closed })
     for _, d in ipairs(data) do
       if d.header then
         local n = d.group == "on" and nOn or nOff
@@ -363,6 +430,7 @@ local function BuildGuild(panel, env, f)
       if g.seg == "own" and model.counts.own == 0 then msg = L.G_EMPTY_OWN
       elseif model.counts.all == 0 then
         msg = (ns.Sync and ns.Sync.InGuild and not ns.Sync.InGuild()) and L.G_NO_GUILD or L.G_EMPTY
+      elseif next(g.sel) ~= nil then msg = L.G_NONE_SEL
       else msg = L.G_NONE end
     end
     g.empty:SetText(msg or "")
@@ -564,14 +632,14 @@ local function Build()
   pcall(logo.SetTexture, logo, LOGO_BIG)
   f.logo = logo
   local brand = T.NewText(side, 18, "text", "CENTER")
-  brand:SetPoint("TOP", side, "TOP", 0, -(16 + LOGO_SIZE + 8))
+  brand:SetPoint("TOP", side, "TOP", 0, -(HEAD_TOP + LOGO_SIZE + BRAND_GAP))
   brand:SetWidth(SIDE_W - 16)
   brand:SetText("The Spike")
   local sub = T.NewText(side, 11, "textDim", "CENTER")
-  sub:SetPoint("TOP", brand, "BOTTOM", 0, -2)
+  sub:SetPoint("TOP", brand, "BOTTOM", 0, -SUB_GAP)
   sub:SetWidth(SIDE_W - 16)
   sub:SetText(L.MD_SUB)
-
+  f.brand, f.brandSub = brand, sub
   f.nav = {}
   local function NavButton(key, labelKey, glyph, y, fromBottom)
     local b = CreateFrame("Button", nil, side)
@@ -635,6 +703,20 @@ local function Build()
   f.title = T.NewText(head, 18, "text", "LEFT")
   f.title:SetPoint("TOPLEFT", head, "TOPLEFT", 16, -16)
   f.title:SetWidth(380)
+  -- Tooltip mit Volltext, nur wenn der Gildenname gekürzt wurde
+  f.titleHit = CreateFrame("Frame", nil, head)
+  f.titleHit:SetPoint("TOPLEFT", f.title, "TOPLEFT", 0, 0)
+  f.titleHit:SetPoint("BOTTOMRIGHT", f.title, "BOTTOMRIGHT", 0, 0)
+  f.titleHit:EnableMouse(true)
+  f.titleHit:SetScript("OnEnter", Guard(function(self)
+    if f.titleFull and GameTooltip then
+      GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+      GameTooltip:SetText(f.titleFull)
+      GameTooltip:Show()
+    end
+  end))
+  f.titleHit:SetScript("OnLeave", Guard(function() if GameTooltip then GameTooltip:Hide() end end))
+  f.titleHit:Hide()
   f.subtitle = T.NewText(head, 12, "textDim", "LEFT")
   f.subtitle:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -4)
   f.subtitle:SetWidth(380)
@@ -754,6 +836,20 @@ function Modern.Refresh()
 end
 
 function Modern.Peek() return win end
+
+-- Maße für Tests und Diagnose (0.11.2)
+Modern.Metrics = {
+  sideHead = SIDE_HEAD, navH = NAV_H, headTop = HEAD_TOP, logo = LOGO_SIZE,
+  subBottom = HEAD_TOP + LOGO_SIZE + BRAND_GAP + BRAND_LINE + SUB_GAP + SUB_LINE,
+  titleMax = TITLE_MAX,
+}
+
+-- Gildenname kann beim Login kurz fehlen: nur bei diesen Ereignissen neu setzen (kein Dauer-Abfragen).
+local function OnGuildEvent()
+  if win and win:IsShown() and win.activeKey == "chars" then SetGuildTitle() end
+end
+ns.On("PLAYER_GUILD_UPDATE", OnGuildEvent)
+ns.On("GUILD_ROSTER_UPDATE", OnGuildEvent)
 
 function Modern.ResetPlace()
   if win then win:ClearAllPoints() win:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end

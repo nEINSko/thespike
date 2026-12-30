@@ -150,7 +150,7 @@ dlg.ok._scripts.OnClick(dlg.ok)
 check(not dlg:IsShown(), "Dialog geschlossen")
 check(n.Settings().scheme == "night" and n.Settings().accent == "gold", "Reset: Nacht + Gold wiederhergestellt")
 check(n.DB().chars["Realm-Bob"] ~= nil, "Reset löscht keine Chars")
-check(n.GetStyle() == "blizzard", "Reset: Fensterstil zurück auf Standard")
+check(n.GetStyle() == "modern", "Reset: Fensterstil zurück auf Standard (modern)")
 
 -- Stilwechsel baut ohne doppelte Frames um
 n.SetStyle("modern")
@@ -248,4 +248,92 @@ do
   check(pn.scroll._scripts.OnMouseWheel, "Patchnotes Modern: Mausrad")
   pn.scroll._scripts.OnMouseWheel(pn.scroll, -1)
   check(nm.lastError == nil or not tostring(nm.lastError):find("Patchnotes"), "Patchnotes Modern: kein Fehler")
+end
+
+-- 0.11.2: Seitenleiste, Gildenname als Titel, Standardstil, Start im Tab Gilde
+do
+  local nm = fresh(true)
+  check(nm.GetStyle() == "modern" and nm.ActiveStyle() == "modern", "leere DB: Stil modern, aktiv modern")
+  local M = nm.Modern.Metrics
+  check(M and M.sideHead >= M.subBottom + 12, "Seitenleiste: Kopf endet mind. 12 px unter dem Untertitel (" .. tostring(M and M.sideHead) .. " >= " .. tostring(M and M.subBottom) .. "+12)")
+  check(M.sideHead - M.subBottom >= 8, "Untertitel-Unterkante < erste Navigationszeile - 8 px")
+  check(M.logo == 88, "Logo bleibt 88 px")
+  check(M.sideHead + 4 * M.navH + 100 <= 600, "Navigation + Einstellungen/Version passen in Fensterhöhe 600")
+
+  -- Gildenname als Titel
+  local oldG, oldI = GetGuildInfo, IsInGuild
+  IsInGuild = function() return true end
+  GetGuildInfo = function() return "VALORANT", "Rang", 1 end
+  nm.ShowWindow("chars")
+  local w = nm.GetWindow()
+  check(w.title._text == "VALORANT", "Seite Gilde: Titel = Gildenname, ist " .. tostring(w.title._text))
+  nm.ShowWindow("recipes")
+  check(w.title._text ~= "VALORANT", "andere Seite: normaler Titel (" .. tostring(w.title._text) .. ")")
+  GetGuildInfo = function() return nil end
+  nm.ShowWindow("chars")
+  check(w.title._text ~= "VALORANT" and w.title._text ~= "", "kein Name: Rückfall auf Seitentitel (" .. tostring(w.title._text) .. ")")
+  GetGuildInfo = function() return "Spätgilde" end
+  nm.frame._scripts.OnEvent(nm.frame, "PLAYER_GUILD_UPDATE")
+  check(w.title._text == "Spätgilde", "Name kommt später (PLAYER_GUILD_UPDATE): " .. tostring(w.title._text))
+  GetGuildInfo = function() return 42 end
+  nm.frame._scripts.OnEvent(nm.frame, "GUILD_ROSTER_UPDATE")
+  check(type(w.title._text) == "string" and w.title._text ~= "42", "Nicht-String: Rückfall, kein Fehler")
+  local long = "Die Allerlängste Gilde Von Ganz Azeroth Und Umgebung"
+  GetGuildInfo = function() return long end
+  nm.frame._scripts.OnEvent(nm.frame, "PLAYER_GUILD_UPDATE")
+  check(#w.title._text < #long and w.title._text:sub(-3) == "..." and w.titleFull == long, "langer Name gekürzt mit ..., Volltext für Tooltip: " .. tostring(w.title._text))
+  GetGuildInfo = function() return "Ümlaut-Gilde Ärger Öl Ü" end
+  nm.frame._scripts.OnEvent(nm.frame, "PLAYER_GUILD_UPDATE")
+  check(w.title._text == "Ümlaut-Gilde Ärger Öl Ü" and w.titleFull == nil, "Name unter 28 Zeichen bleibt unverändert")
+  GetGuildInfo, IsInGuild = oldG, oldI
+
+  -- Standardstil
+  nm.Settings().style = nil
+  check(nm.GetStyle() == "modern" and nm.ActiveStyle() == "modern", "leere DB: Stil modern")
+  nm.Settings().style = "blizzard" check(nm.GetStyle() == "blizzard", "gespeichert blizzard bleibt")
+  nm.Settings().style = "flat" check(nm.GetStyle() == "flat" and nm.ActiveStyle() == "flat", "gespeichert flat bleibt")
+  nm.Settings().style = "unsinn" check(nm.GetStyle() == "modern", "ungültiger Wert: modern")
+  nm.Settings().style = nil
+  nm.modernFailed = true
+  check(nm.GetStyle() == "modern" and nm.ActiveStyle() ~= "modern", "Modern-Fehler: Rückfall (" .. tostring(nm.ActiveStyle()) .. ")")
+  nm.modernFailed = nil
+
+  -- Start im Tab Gilde, auch nach Update
+  local n2 = fresh(true)
+  n2.DB().seenVersion = "0.0.1"
+  n2.ShowWindow()
+  check(n2.GetWindow().activeKey == "chars", "Start im Tab Gilde, activeKey=" .. tostring(n2.GetWindow().activeKey))
+  check(n2.Patchnotes.Pending(), "Patchnotes ungelesen (Punkt bleibt)")
+  n2.GetWindow():Hide() n2.ToggleWindow()
+  check(n2.GetWindow().activeKey == "chars", "Toggle öffnet Gilde")
+  n2.ShowWindow("patchnotes")
+  check(n2.GetWindow().activeKey == "patchnotes" and not n2.Patchnotes.Pending(), "ausdrücklicher Tab: Patchnotes, danach gelesen")
+end
+
+-- 0.11.2: Einstellungen im Spiel-/Einfach-Stil: scrollbare Fläche, Innenrand, Unterrand fürs Zahnrad
+do
+  for _, style in ipairs({ "blizzard", "flat" }) do
+    if style == "blizzard" then H.installBlizzFuncs() H.installXML(nil) else H.removeBlizzFuncs() end
+    for _, pct in ipairs({ 80, 100, 130 }) do
+      local ns2 = fresh()
+      ns2.Settings().style = style
+      ns2.Settings().scale = pct / 100
+      ns2.ShowWindow("chars")
+      local w = ns2.GetWindow()
+      w.SetSettings(true)
+      local s = w.settings
+      local tag = "Einstellungen(" .. style .. ", " .. pct .. "%): "
+      check(w.settingsOn and s.frame:IsShown(), tag .. "geöffnet")
+      check(s.scroll ~= nil and s.body ~= nil and s.scroll._scripts.OnMouseWheel, tag .. "Scrollfläche mit Mausrad")
+      check(type(s.contentH) == "number" and s.contentH > 200, tag .. "Inhaltshöhe berechnet: " .. tostring(s.contentH))
+      check(s.body._h == s.contentH, tag .. "Körperhöhe = Inhaltshöhe (Unterrand 16 px enthalten)")
+      local ok, err = pcall(s.scroll._scripts.OnMouseWheel, s.scroll, -1)
+      check(ok, tag .. "Mausrad ohne Fehler " .. tostring(err))
+      check(s.logButton and s.resetButton and s.logButton._w == s.resetButton._w, tag .. "Knöpfe der Karte Hilfe gleich breit")
+      if style == "blizzard" then check(s.bottomInset and s.bottomInset >= 26 + 8, tag .. "Unterrand für Zahnrad: " .. tostring(s.bottomInset)) end
+      w.SetSettings(false)
+      check(not s.frame:IsShown() or not w.settingsOn, tag .. "schließt wieder")
+      check(ns2.lastError == nil, tag .. "kein Fehler: " .. tostring(ns2.lastError))
+    end
+  end
 end

@@ -1,5 +1,11 @@
 # Patchnotes
 
+## 0.11.2 (30.12.2026)
+- Seitenleiste im Modern-Stil: nichts überlappt mehr.
+- Gilden-Seite: Name deiner Gilde als Titel, Klassen mehrfach wählbar.
+- Einstellungen im Spiel- und Einfach-Stil passen jetzt ins Fenster.
+- Neuer Standard: Modern, Start im Tab Gilde.
+
 ## 0.11.1 (30.12.2026)
 - Patchnotes im neuen Modern-Stil, einklappbar.
 - Größeres Logo in der Seitenleiste.

@@ -4,6 +4,12 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.11.2", date = "30.12.2026", items = {
+    "Seitenleiste im Modern-Stil: nichts überlappt mehr.",
+    "Gilden-Seite: Name deiner Gilde als Titel, Klassen mehrfach wählbar.",
+    "Einstellungen im Spiel- und Einfach-Stil passen jetzt ins Fenster.",
+    "Neuer Standard: Modern, Start im Tab Gilde.",
+  } },
   { version = "0.11.1", date = "30.12.2026", items = {
     "Patchnotes im neuen Modern-Stil, einklappbar.",
     "Größeres Logo in der Seitenleiste.",
