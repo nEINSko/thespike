@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.13.1 (30.12.2026)
+- Einkaufsliste: Menge tippen, Bank-Stand und Hinweise sind jetzt zuverlässiger.
+
 ## 0.13.0 (30.12.2026)
 - Neue Einkaufsliste: Rezepte mit Menge wählen, die fehlenden Zutaten sehen.
 - Taschen und Bank werden abgezogen, die Liste lässt sich als Text kopieren.

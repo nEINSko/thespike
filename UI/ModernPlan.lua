@@ -8,11 +8,16 @@ ns = ns or {}
 local UI, T, W, L = ns.UI, ns.Theme, ns.W, ns.L
 local Guard = UI.Guard
 
-local LEFT_W, ROW_H, PLAN_ROW_H, MAX_HITS = 330, 28, 40, 60
+-- 0.13.1: Fenster 920 px, Inhalt 688 px. Links 260, Abstand 12, rechts 416; die Zutatenspalten (Mindestbreiten) passen
+-- zusammen mit Icon-Rand (24 + 16) in die rechte Spalte: 328 + 40 <= 416.
+local LEFT_W, ROW_H, PLAN_ROW_H, MAX_HITS = 260, 28, 40, 60
+local ITEM_COLS = { 110, 56, 56, 50, 56 } -- Mindestbreiten: Zutat, Benötigt, Taschen, Bank, Fehlt
+UI.ModernPlanMetrics = { leftW = LEFT_W, gap = 12, itemMins = ITEM_COLS }
 local CHECK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14|t"
 local function Col(token, s) return "|cff" .. T.Hex(token) .. s .. "|r" end
 
--- Alle bekannten Rezepte (Chars + Gilde + Katalog, auch ungelernte), nach Name sortiert
+-- Alle bekannten Rezepte (Chars + Gilde + Katalog, auch ungelernte). Die Trefferliste wird nach Name sortiert,
+-- BEVOR sie auf MAX_HITS gekürzt wird (BuildGapList sortiert selbst nach Zahl der Könner).
 local function AllRecipes()
   local ok, list = pcall(ns.BuildGapList, 1e9)
   if ok and type(list) == "table" then return list end
@@ -55,9 +60,11 @@ function UI.BuildModernPlan(p)
     { weight = 3, min = 120, title = L.COL_RECIPE },
     { weight = 2, min = 80, title = L.COL_PROFESSION },
   }, onClick = function(d)
+    tab.DropFocus()
     local ok, why = Plan.Add(d.recipe, 1)
-    if not ok then tab.note:SetText(why == "full" and L.PLAN_FULL or L.PLAN_ADD_FAIL) end
     tab.Redraw()
+    -- Hinweis NACH dem Neuzeichnen setzen (Redraw überschreibt die Fußzeile); nur im Fenster, keine Chatzeile
+    if not ok then tab.note:SetText(why == "full" and L.PLAN_FULL or L.PLAN_ADD_FAIL) end
     local w = ns.Modern and ns.Modern.Peek and ns.Modern.Peek()
     if w and w.RefreshNav then w.RefreshNav() end
   end })
@@ -75,6 +82,7 @@ function UI.BuildModernPlan(p)
     r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -1)
     r.sub:SetPoint("RIGHT", r, "RIGHT", -130, 0)
     r.minus = W.IconButton(r, "chevron-left", 22, function()
+      tab.DropFocus()
       if r.id then Plan.SetQty(r.id, Plan.Qty(r.id) - 1) tab.Redraw() end
     end)
     r.minus:SetPoint("RIGHT", r, "RIGHT", -100, 0)
@@ -92,22 +100,34 @@ function UI.BuildModernPlan(p)
     r.editBg:SetPoint("TOPLEFT", edit, "TOPLEFT", -2, 1)
     r.editBg:SetPoint("BOTTOMRIGHT", edit, "BOTTOMRIGHT", 2, -1)
     T.Fill(r.editBg, "bg")
+    -- 0.13.1: Beim Fokusgewinn wird die Rezept-ID gemerkt (r.editId). Geschrieben wird nur, wenn die Zeile noch
+    -- dasselbe Rezept zeigt; ESC und alles andere (+/-, Entfernen, Scrollen, Zeilenwechsel) verwirft (editId = nil).
     local function Commit(self)
-      local id = r.id
-      if not id then return end
-      local q = tonumber(self:GetText() or "")
-      if q then Plan.SetQty(id, q) end
+      local id, cur = r.editId, r.id
+      r.editId = nil
+      if not id then return end -- verworfen (ESC, Zeilenwechsel, +/-) oder Fokus wurde von uns gelöst: nichts schreiben
+      if id == cur then
+        local q = tonumber(self:GetText() or "")
+        if q then Plan.SetQty(id, q) end
+      end
       tab.Redraw()
     end
-    edit:SetScript("OnEnterPressed", Guard(function(self) if self.ClearFocus then self:ClearFocus() end Commit(self) end))
+    edit:SetScript("OnEditFocusGained", Guard(function() r.editId = r.id end))
+    edit:SetScript("OnEnterPressed", Guard(function(self) Commit(self) if self.ClearFocus then self:ClearFocus() end end))
     edit:SetScript("OnEditFocusLost", Guard(Commit))
-    edit:SetScript("OnEscapePressed", Guard(function(self) if self.ClearFocus then self:ClearFocus() end tab.Redraw() end))
+    edit:SetScript("OnEscapePressed", Guard(function(self)
+      r.editId = nil -- Abbruch: kein Commit
+      if self.ClearFocus then self:ClearFocus() end
+      tab.Redraw()
+    end))
     r.edit = edit
     r.plus = W.IconButton(r, "plus", 22, function()
+      tab.DropFocus()
       if r.id then Plan.SetQty(r.id, Plan.Qty(r.id) + 1) tab.Redraw() end
     end)
     r.plus:SetPoint("RIGHT", r, "RIGHT", -34, 0)
     r.del = W.IconButton(r, "close", 22, function()
+      tab.DropFocus()
       if r.id then Plan.Remove(r.id) tab.Redraw() end
       local w = ns.Modern and ns.Modern.Peek and ns.Modern.Peek()
       if w and w.RefreshNav then w.RefreshNav() end
@@ -128,8 +148,18 @@ function UI.BuildModernPlan(p)
     return math.max(1, math.floor(h / PLAN_ROW_H))
   end
 
+  -- Fokus aus allen Mengenfeldern lösen, OHNE zu schreiben (editId = nil vor ClearFocus)
+  function tab.DropFocus()
+    for _, r in ipairs(tab.prows) do
+      r.editId = nil
+      local e = r.edit
+      if e and e.HasFocus and e.ClearFocus and e:HasFocus() then pcall(e.ClearFocus, e) end
+    end
+  end
+
   wrap:SetScript("OnMouseWheel", Guard(function(_, d)
     if tab.searching then return end
+    tab.DropFocus()
     local n = Plan.Count()
     local maxO = math.max(0, n - Visible())
     tab.offset = math.max(0, math.min(maxO, tab.offset - d))
@@ -154,6 +184,7 @@ function UI.BuildModernPlan(p)
   tab.clear = W.Button(bar, L.PLAN_CLEAR, 110, "default", function()
     if Plan.Count() == 0 then return end
     W.Confirm((ns.Modern.Peek and ns.Modern.Peek()) or p, L.PLAN_CLEAR_TITLE, L.PLAN_CLEAR_ASK, L.PLAN_CLEAR, L.MD_CANCEL, function()
+      tab.DropFocus()
       Plan.Clear() tab.offset = 0 tab.Redraw()
       local w = ns.Modern and ns.Modern.Peek and ns.Modern.Peek()
       if w and w.RefreshNav then w.RefreshNav() end
@@ -173,17 +204,18 @@ function UI.BuildModernPlan(p)
   end)
   tab.bankChip:SetPoint("LEFT", bar, "LEFT", 0, 0)
   W.Tip(tab.bankChip, nil, L.PLAN_BANK_TIP)
-  tab.stand = T.NewText(bar, 12, "textDim", "LEFT")
-  tab.stand:SetPoint("LEFT", tab.bankChip, "RIGHT", 10, 0)
-  tab.stand:SetPoint("RIGHT", tab.export, "LEFT", -10, 0)
+  -- Bank-Stand in eigener Zeile unter der Leiste (0.13.1: vorher neben dem Schalter ohne Platz)
+  tab.stand = T.NewText(main, 12, "textDim", "LEFT")
+  tab.stand:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 2, -4)
+  tab.stand:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", 0, -4)
 
   tab.note = T.NewText(main, 12, "textMuted", "LEFT")
   tab.note:SetPoint("BOTTOMLEFT", main, "BOTTOMLEFT", 2, 0)
   tab.note:SetPoint("BOTTOMRIGHT", main, "BOTTOMRIGHT", 0, 0)
 
   local iw = CreateFrame("Frame", nil, main)
-  iw:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -8)
-  iw:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", 0, -8)
+  iw:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -24)
+  iw:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", 0, -24)
   iw:SetPoint("BOTTOMLEFT", main, "BOTTOMLEFT", 0, 22)
   iw:SetPoint("BOTTOMRIGHT", main, "BOTTOMRIGHT", 0, 22)
   iw.bg = iw:CreateTexture(nil, "BACKGROUND")
@@ -191,12 +223,22 @@ function UI.BuildModernPlan(p)
   T.Fill(iw.bg, "panel")
   iw.border = T.Border(iw, "border")
   tab.items = UI.ModernList(iw, { rowH = ROW_H, top = 0, bottom = 0, columns = {
-    { weight = 4, min = 150, title = L.PLAN_COL_ITEM },
-    { weight = 1, min = 70, title = L.PLAN_COL_NEED, justify = "RIGHT" },
-    { weight = 1, min = 70, title = L.PLAN_COL_BAGS, justify = "RIGHT" },
-    { weight = 1, min = 60, title = L.PLAN_COL_BANK, justify = "RIGHT" },
-    { weight = 1, min = 70, title = L.PLAN_COL_MISSING, justify = "RIGHT" },
-  }, fill = function(r, d)
+    { weight = 4, min = ITEM_COLS[1], title = L.PLAN_COL_ITEM },
+    { weight = 1, min = ITEM_COLS[2], title = L.PLAN_COL_NEED, justify = "RIGHT" },
+    { weight = 1, min = ITEM_COLS[3], title = L.PLAN_COL_BAGS, justify = "RIGHT" },
+    { weight = 1, min = ITEM_COLS[4], title = L.PLAN_COL_BANK, justify = "RIGHT" },
+    { weight = 1, min = ITEM_COLS[5], title = L.PLAN_COL_MISSING, justify = "RIGHT" },
+  }, onEnter = function(row, d)
+    -- Tooltip nur auf der eigenen Zeile (kein Hook): voller Name und Zahlen
+    if d.header or not d.tip or not GameTooltip then return end
+    pcall(function()
+      GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+      GameTooltip:ClearLines()
+      GameTooltip:AddLine(d.tip.name, 1, 1, 1)
+      GameTooltip:AddLine(string.format(L.PLAN_TIP_NUMS, d.tip.need, d.tip.bags or "?", d.tip.bank or "-", d.tip.missing), 0.74, 0.77, 0.85, true)
+      GameTooltip:Show()
+    end)
+  end, fill = function(r, d)
     if d.header then return end
     if d.done then
       for _, fs in ipairs(r.fs) do T.Ink(fs, "textMuted") end
@@ -207,7 +249,7 @@ function UI.BuildModernPlan(p)
   end })
   tab.emptyR = T.NewText(iw, 13, "textMuted", "CENTER")
   tab.emptyR:SetPoint("CENTER", iw, "CENTER", 0, 0)
-  tab.emptyR:SetWidth(420)
+  tab.emptyR:SetWidth(320)
   if tab.emptyR.SetWordWrap then tab.emptyR:SetWordWrap(true) end
 
   -- ------------------------------------------------------------ Zeichnen
@@ -219,19 +261,26 @@ function UI.BuildModernPlan(p)
     tab.hits.frame:SetShown(tab.searching)
     if tab.searching then
       for _, r in ipairs(tab.prows) do r:Hide() end
-      local rows, n = {}, 0
+      tab.DropFocus()
+      local found = {}
       for _, g in ipairs(AllRecipes()) do
-        if type(g.lname) == "string" and g.lname:find(q, 1, true) then
-          n = n + 1
-          if #rows < MAX_HITS then
-            local iname = ns.ProfIconName and ns.ProfIconName(g.prof)
-            local inL = Plan.Qty(g.id)
-            rows[#rows + 1] = { payload = g, recipe = g, icon = iname and { file = T.MEDIA .. iname } or nil,
-              cols = { inL > 0 and (g.name .. " " .. Col("success", "x" .. inL)) or g.name, ns.ProfDisplay and ns.ProfDisplay(g.prof) or g.prof } }
-          end
-        end
+        if type(g.lname) == "string" and g.lname:find(q, 1, true) then found[#found + 1] = g end
       end
-      tab.hits:SetData(rows)
+      table.sort(found, function(a, b) -- nach Name, dann Beruf, dann ID; erst danach auf MAX_HITS kürzen
+        if a.lname ~= b.lname then return a.lname < b.lname end
+        if tostring(a.prof) ~= tostring(b.prof) then return tostring(a.prof) < tostring(b.prof) end
+        return (tonumber(a.id) or 0) < (tonumber(b.id) or 0)
+      end)
+      local rows, n = {}, #found
+      for i = 1, math.min(n, MAX_HITS) do
+        local g = found[i]
+        local iname = ns.ProfIconName and ns.ProfIconName(g.prof)
+        local inL = Plan.Qty(g.id)
+        rows[i] = { payload = g, recipe = g, icon = iname and { file = T.MEDIA .. iname } or nil,
+          cols = { inL > 0 and (g.name .. " " .. Col("success", "x" .. inL)) or g.name, ns.ProfDisplay and ns.ProfDisplay(g.prof) or g.prof } }
+      end
+      tab.hits:SetData(rows, q == tab.lastQ) -- Trefferliste bleibt beim Neuzeichnen an ihrer Stelle (gleiche Suche)
+      tab.lastQ = q
       tab.head:SetText(n > MAX_HITS and string.format(L.PLAN_HITS_MORE, MAX_HITS, n) or string.format(L.PLAN_HITS, n))
       tab.emptyL:SetShown(n == 0)
       tab.emptyL:SetText(L.NO_HITS)
@@ -243,6 +292,7 @@ function UI.BuildModernPlan(p)
     local vis = Visible()
     local maxO = math.max(0, n - vis)
     if tab.offset > maxO then tab.offset = maxO end
+    tab.lastQ = nil
     tab.head:SetText(string.format(L.PLAN_LIST_HEAD, n, 100))
     tab.emptyL:SetShown(n == 0)
     tab.emptyL:SetText(L.PLAN_EMPTY)
@@ -252,9 +302,15 @@ function UI.BuildModernPlan(p)
     for k = 1, vis do
       local e = plan[tab.offset + k]
       local r = PlanRow(k)
-      if not e then r.id = nil r:Hide()
+      if not e then
+        if r.editId then tab.DropFocus() end
+        r.id = nil r:Hide()
       else
         shown = shown + 1
+        if r.editId and r.editId ~= e.id then -- Zeile zeigt jetzt ein anderes Rezept: Eingabe verwerfen
+          r.editId = nil
+          if r.edit.HasFocus and r.edit.ClearFocus and r.edit:HasFocus() then pcall(r.edit.ClearFocus, r.edit) end
+        end
         r.id = e.id
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", wrap, "TOPLEFT", 0, -(k - 1) * PLAN_ROW_H)
@@ -268,7 +324,11 @@ function UI.BuildModernPlan(p)
         r:Show()
       end
     end
-    for k = vis + 1, #tab.prows do tab.prows[k].id = nil tab.prows[k]:Hide() end
+    for k = vis + 1, #tab.prows do
+      local pr = tab.prows[k]
+      if pr.editId then pr.editId = nil if pr.edit.HasFocus and pr.edit:HasFocus() and pr.edit.ClearFocus then pcall(pr.edit.ClearFocus, pr.edit) end end
+      pr.id = nil pr:Hide()
+    end
     tab.hits.head:Hide()
     tab.hits.frame:Hide()
   end
@@ -285,7 +345,7 @@ function UI.BuildModernPlan(p)
     local rows = {}
     for _, it in ipairs(r.items) do
       local done = it.missing == 0
-      rows[#rows + 1] = { payload = it.id, done = done, icon = it.icon and { file = it.icon } or nil,
+      rows[#rows + 1] = { payload = it.id, done = done, tip = it, icon = it.icon and { file = it.icon } or nil,
         cols = { it.name, tostring(it.need), it.bags and tostring(it.bags) or "?",
           (r.hasBank and (it.bank ~= nil and tostring(it.bank) or "?")) or "-",
           done and Col("success", CHECK) or tostring(it.missing) } }
@@ -298,6 +358,7 @@ function UI.BuildModernPlan(p)
     tab.emptyR:SetShown(#rows == 0)
     local msg = ""
     if r.unreadable > 0 then msg = string.format(L.PLAN_NOTE_UNREAD, r.unreadable)
+    elseif r.bagsUnknown then msg = L.PLAN_NOTE_BAGS
     elseif r.namesUnknown > 0 then msg = string.format(L.PLAN_NOTE_NAMES, r.namesUnknown) end
     if useBank and at and msg == "" then msg = L.PLAN_NOTE_BANK end
     tab.note:SetText(msg)
@@ -318,9 +379,9 @@ function UI.BuildModernPlan(p)
     Plan.Open(OnPlanEvent)
     tab.Redraw()
   end
-  function tab.Leave() Plan.Close() end
+  function tab.Leave() pcall(tab.DropFocus) Plan.Close() end
 
-  p:SetScript("OnHide", function() pcall(Plan.Close) end)
+  p:SetScript("OnHide", function() pcall(tab.DropFocus) pcall(Plan.Close) end)
 
   function tab.Layout()
     tab.items.Layout()

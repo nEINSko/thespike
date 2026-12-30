@@ -206,8 +206,12 @@ function UI.ModernDetail(parent)
   d.addList = W.Button(f, L.PLAN_ADD_BTN, 88, "default", function(self)
     if not (d.current and ns.Plan) then return end
     local ok, res = ns.Plan.Add(d.current, 1)
-    if not ok then ns.Notice(res == "full" and L.PLAN_FULL or L.PLAN_ADD_FAIL) return end
     d.RefreshAdd()
+    if not ok then -- 0.13.1: Hinweis nach dem Neuzeichnen, im Fenster sichtbar; Chat nur im nicht-ruhigen Modus (ns.Notice)
+      local msg = res == "full" and L.PLAN_FULL or L.PLAN_ADD_FAIL
+      ns.Notice(msg)
+      d.info:SetText(Col("warning", msg))
+    end
   end)
   d.addList:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -8)
   d.addList:Hide()

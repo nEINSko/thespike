@@ -76,6 +76,8 @@ function UI.ModernList(parent, spec)
     return xs, ws
   end
 
+  list.Columns = Columns -- 0.13.1: berechnete Spalten (x, Breite) für Tests
+
   local function Row(i)
     local r = list.rows[i]
     if r then return r end

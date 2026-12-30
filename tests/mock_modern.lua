@@ -266,7 +266,7 @@ do
   check(M and M.sideHead >= M.subBottom + 12, "Seitenleiste: Kopf endet mind. 12 px unter dem Untertitel (" .. tostring(M and M.sideHead) .. " >= " .. tostring(M and M.subBottom) .. "+12)")
   check(M.sideHead - M.subBottom >= 8, "Untertitel-Unterkante < erste Navigationszeile - 8 px")
   check(M.logo == 88, "Logo bleibt 88 px")
-  check(M.sideHead + 4 * M.navH + 100 <= 600, "Navigation + Einstellungen/Version passen in Fensterhöhe 600")
+  check(M.sideHead + 5 * M.navH + 100 <= 600, "Navigation (5 Seiten) + Einstellungen/Version passen in Fensterhöhe 600")
 
   -- Gildenname als Titel
   local oldG, oldI = GetGuildInfo, IsInGuild

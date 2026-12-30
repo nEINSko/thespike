@@ -126,6 +126,9 @@ function ns.SetStyle(style)
   for _, w in ipairs({ ns.Blizz.Peek() or false, ns.Modern.Peek() or false, ns.Flat.Peek() or false }) do
     if w and w:IsShown() then tab = w.activeKey end
   end
+  if tab ~= "chars" and tab ~= "profs" and tab ~= "recipes" and tab ~= "patchnotes" and not ((tab == "plan" or tab == "settings") and style == "modern") then
+    tab = "chars" -- 0.13.1: Seite gibt es im neuen Stil nicht (Einkaufsliste nur Modern, Einstellungen sind keine Seite)
+  end
   ns.Settings().style = style
   if style == "blizzard" then ns.blizzFailed = nil end
   if style == "modern" then ns.modernFailed = nil end

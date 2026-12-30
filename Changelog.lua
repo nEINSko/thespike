@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.13.1", date = "30.12.2026", items = {
+    "Einkaufsliste: Menge tippen, Bank-Stand und Hinweise sind jetzt zuverlässiger.",
+  } },
   { version = "0.13.0", date = "30.12.2026", items = {
     "Neue Einkaufsliste: Rezepte mit Menge wählen, die fehlenden Zutaten sehen.",
     "Taschen und Bank werden abgezogen, die Liste lässt sich als Text kopieren.",

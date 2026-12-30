@@ -5,8 +5,9 @@
 --   reagents[1].itemID (Feldnamen aus Reagents.lua / Messung 0.8.1). Je Slot zählt das erste Reagens.
 -- Besitz: C_Item.GetItemCount(itemID) (Taschen). Bank: Zahlen vom letzten Öffnen der Bank (db.bank[Char] = { at, items }),
 --   nie live. Keine Preise, keine Post, kein Händler-Scan, keine Gildenbank.
--- Störungsfreiheit: keine Hooks, keine Chatzeilen. BAG_UPDATE_DELAYED und GET_ITEM_INFO_RECEIVED sind nur angemeldet,
---   solange die Einkaufsliste im Fenster offen ist (Plan.Open/Plan.Close); OnUpdate läuft nur in dieser Zeit.
+-- Störungsfreiheit: keine Hooks, keine Chatzeilen. GET_ITEM_INFO_RECEIVED ist nur angemeldet, solange die Einkaufsliste
+--   im Fenster offen ist (Plan.Open/Plan.Close). BAG_UPDATE_DELAYED zusätzlich, solange die BANK offen ist (0.13.1: der
+--   Bankstand wird bei Entnahme nachgezählt, höchstens alle 2 s, Handler nur ScanBank). OnUpdate nur in diesen Zeiten.
 local _, ns = ...
 ns = ns or {}
 local L = ns.L
@@ -24,8 +25,9 @@ local EV_BAG, EV_INFO = "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED"
 local st = {
   open = false, cb = nil, sch = {}, names = {}, icons = {}, req = {}, wanted = {},
   bankOpen = false, lastErr = nil, lastBag = -1000, lastNames = -1000, pendBag = false, pendNames = false, acc = 0,
-  cleanFor = nil, nameReqs = 0, last = nil,
+  cleanFor = nil, nameReqs = 0, last = nil, bagOn = false, infoOn = false,
 }
+local SyncEvents -- unten definiert: meldet BAG_UPDATE_DELAYED/GET_ITEM_INFO_RECEIVED nach Bedarf an/ab
 
 -- ---------------------------------------------------------------- Hilfen
 local function IsSecret(v)
@@ -321,7 +323,12 @@ function Plan.BankData()
   local key = ns.CharKey and ns.CharKey()
   local b = db and key and type(db.bank) == "table" and db.bank[key]
   if type(b) ~= "table" or type(b.items) ~= "table" or type(b.at) ~= "number" then return nil end
-  return b.items, b.at
+  local clean = {} -- 0.13.1: nur Zahlen >= 0 mit Zahl als Schlüssel übernehmen (beschädigte DB)
+  for id, cnt in pairs(b.items) do
+    local k, v = Num(id), Num(cnt)
+    if k and v and v >= 0 then clean[k] = v end
+  end
+  return clean, b.at
 end
 
 -- Zeitstempel der gespeicherten Bankzahlen dieses Chars (unabhängig vom Schalter)
@@ -334,9 +341,13 @@ end
 
 ns.On("BANKFRAME_OPENED", function()
   st.bankOpen = true
+  if SyncEvents then SyncEvents() end
   if Plan.ScanBank() and st.open and st.cb then pcall(st.cb, "bank") end
 end)
-ns.On("BANKFRAME_CLOSED", function() st.bankOpen = false end)
+ns.On("BANKFRAME_CLOSED", function()
+  st.bankOpen = false
+  if SyncEvents then SyncEvents() end
+end)
 
 -- ---------------------------------------------------------------- Zusammenrechnung
 -- noRequest = true: keine Namen nachladen (Debug-Bericht, Export).
@@ -401,6 +412,7 @@ function Plan.Export()
     if not rr.ok and #bad < 5 then bad[#bad + 1] = rr.entry.name end
   end
   if r.unreadable > 0 then lines[#lines + 1] = string.format(L.PLAN_X_UNREAD, table.concat(bad, ", ")) end
+  if r.bagsUnknown then lines[#lines + 1] = L.PLAN_X_BAGS end
   local miss = {}
   for _, it in ipairs(r.items) do if it.missing > 0 then miss[#miss + 1] = it end end
   table.sort(miss, function(a, b)
@@ -442,7 +454,7 @@ local function Fire(kind)
 end
 
 local function OnBag()
-  if not st.open then return end
+  if not (st.open or st.bankOpen) then return end
   if Clock() - st.lastBag >= BAG_GAP then Fire("bag") else st.pendBag = true end
 end
 
@@ -461,25 +473,45 @@ local function OnUpdate(_, elapsed)
   if st.pendNames and t - st.lastNames >= NAME_GAP then Fire("names") end
 end
 
+-- BAG_UPDATE_DELAYED (und der kleine OnUpdate-Takt fürs Nachholen): nur bei offener Einkaufsliste ODER offener Bank.
+-- GET_ITEM_INFO_RECEIVED: nur bei offener Einkaufsliste.
+SyncEvents = function()
+  local wantBag = st.open or st.bankOpen
+  if wantBag and not st.bagOn then
+    st.bagOn = true
+    st.pendBag, st.acc = false, 0
+    ns.On(EV_BAG, OnBag)
+    tick:SetScript("OnUpdate", function(self, el) pcall(OnUpdate, self, el) end)
+  elseif not wantBag and st.bagOn then
+    st.bagOn = false
+    st.pendBag = false
+    ns.Off(EV_BAG, OnBag)
+    tick:SetScript("OnUpdate", nil)
+  end
+  if st.open and not st.infoOn then
+    st.infoOn = true
+    st.pendNames = false
+    ns.On(EV_INFO, OnInfo)
+  elseif not st.open and st.infoOn then
+    st.infoOn = false
+    st.pendNames = false
+    ns.Off(EV_INFO, OnInfo)
+  end
+end
+
 function Plan.Open(cb)
   st.cb = cb
   if st.open then return end
   st.open = true
   for id, s in pairs(st.sch) do if s.err then st.sch[id] = nil end end -- Fehlgeschlagene Rezepte neu versuchen
-  st.pendBag, st.pendNames, st.acc = false, false, 0
-  ns.On(EV_BAG, OnBag)
-  ns.On(EV_INFO, OnInfo)
-  tick:SetScript("OnUpdate", function(self, el) pcall(OnUpdate, self, el) end)
+  SyncEvents()
 end
 
 function Plan.Close()
   if not st.open then return end
   st.open = false
   st.cb = nil
-  st.pendBag, st.pendNames = false, false
-  ns.Off(EV_BAG, OnBag)
-  ns.Off(EV_INFO, OnInfo)
-  tick:SetScript("OnUpdate", nil)
+  SyncEvents()
 end
 
 function Plan.IsOpen() return st.open end
@@ -498,6 +530,7 @@ function ns.PlanLines()
   out[#out + 1] = "Bankstand: " .. (at and ("vor " .. math.max(0, math.floor(((time and time() or at) - at) / 60)) .. " min") or "nie gezählt (Bank noch nicht geöffnet)")
     .. " | Bank mitzählen: " .. (Plan.UseBank() and "ja" or "nein")
   out[#out + 1] = "Einkaufsliste offen: " .. (st.open and "ja (Ereignisse angemeldet)" or "nein (keine Ereignisse)")
+    .. " | Bank offen: " .. (st.bankOpen and "ja (Taschen-Ereignis für Bankstand angemeldet)" or "nein")
     .. " | Namen angefordert: " .. st.nameReqs
   out[#out + 1] = "Letzter Fehler: " .. (st.lastErr or "-")
   return out

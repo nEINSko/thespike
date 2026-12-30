@@ -294,6 +294,10 @@ function ns.MigrateOwnKey(db, key)
           db.syncMeta[key] = db.syncMeta[k]
         end
         if type(db.syncMeta) == "table" then db.syncMeta[k] = nil end
+        if type(db.bank) == "table" then -- 0.13.1: Bankstand des alten Vornamen-Schlüssels mitnehmen
+          if db.bank[k] ~= nil and db.bank[key] == nil then db.bank[key] = db.bank[k] end
+          db.bank[k] = nil
+        end
         if ns.Log then ns.Log("INFO", "Migration: '" .. k .. "' -> '" .. key .. "'") end
       else
         c.legacy, c.legacySince = true, c.legacySince or time()
