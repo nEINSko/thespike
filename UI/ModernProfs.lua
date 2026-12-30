@@ -253,7 +253,7 @@ function UI.ModernDetail(parent)
         if why == "limit" then return L.REQ_WHY_LIMIT end
         return string.format(L.REQ_TIP, c.name)
       end
-      -- v0.15.1 (W2): Sync aus -> Grund nennen (der Knopf wird dann gar nicht als Addon-Knopf angeboten)
+      -- v0.16.1 (W2): Sync aus -> Grund nennen (der Knopf wird dann gar nicht als Addon-Knopf angeboten)
       if ns.Sync and ns.Sync.Enabled and not ns.Sync.Enabled() and c.online ~= false then return L.REQ_WHY_SYNCOFF end
       local _, why = ns.Requests and ns.Requests.Reach(c)
       if why == "offline" then return string.format(L.REQ_WHY_OFFLINE, c.name) end
@@ -329,7 +329,7 @@ function UI.ModernDetail(parent)
     if keptInfo and keptInfo ~= "" then d.info:SetText(keptInfo) end
     d.mail.copyFor = nil
     d.whisper.crafter = nil
-    local nAddon = 0 -- v0.15.1 (K1): wie viele der gezeigten Handwerker per Addon erreichbar sind
+    local nAddon = 0 -- v0.16.1 (K1): wie viele der gezeigten Handwerker per Addon erreichbar sind
     if ns.Requests then
       for i = 1, #d.ask do
         local c = crafters[i]
@@ -349,11 +349,11 @@ function UI.ModernDetail(parent)
         b.addon = (okA == true) or why == "limit"
         if not post and not c.isSelf and not d.whisper.crafter then d.whisper.crafter = c end
         if c.isSelf then b.SetLabel(L.ASK_SELF .. ": " .. c.name)
-        elseif b.addon then b.SetLabel(nAddon > 1 and string.format(L.REQ_BTN_NAME, c.name) or L.REQ_BTN) -- v0.15.1 (K1)
+        elseif b.addon then b.SetLabel(nAddon > 1 and string.format(L.REQ_BTN_NAME, c.name) or L.REQ_BTN) -- v0.16.1 (K1)
         elseif post then b.SetLabel(L.ASK_POST)
         else b.SetLabel(L.ASK .. ": " .. c.name) end
         b.SetEnabled(not c.isSelf and why ~= "limit")
-        -- v0.15.1 (K2): gesperrter Knopf (Limit) bleibt für die Maus da, damit der Tooltip den Grund zeigt; Klick tut nichts
+        -- v0.16.1 (K2): gesperrter Knopf (Limit) bleibt für die Maus da, damit der Tooltip den Grund zeigt; Klick tut nichts
         if why == "limit" and b.EnableMouse then b:EnableMouse(true) end
         b:Show()
         if post and not d.mail.copyFor then d.mail.copyFor = c end

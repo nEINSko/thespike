@@ -132,7 +132,7 @@ function ns.SetStyle(style)
   ns.Settings().style = style
   if style == "blizzard" then ns.blizzFailed = nil end
   if style == "modern" then ns.modernFailed = nil end
-  if ns.Requests and ns.Requests.Announce then pcall(ns.Requests.Announce) end -- v0.15.1 (W3): REQ-Flag hängt am Stil; gedrosselt (W6)
+  if ns.Requests and ns.Requests.Announce then pcall(ns.Requests.Announce) end -- v0.16.1 (W3): REQ-Flag hängt am Stil; gedrosselt (W6)
   ns.Print(string.format(L.STYLE_SET, style == "blizzard" and L.STYLE_NAME_BLIZZ or (style == "modern" and L.STYLE_NAME_MODERN or L.STYLE_NAME_FLAT)))
   local wasOpen = false
   for _, w in ipairs({ ns.Blizz.Peek() or false, ns.Modern.Peek() or false, ns.Flat.Peek() or false }) do

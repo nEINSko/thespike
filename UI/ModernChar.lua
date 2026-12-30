@@ -148,7 +148,7 @@ function UI.BuildModernChar(p)
     W.Confirm(Host(), L.REQ_BLOCK_TITLE, string.format(L.REQ_BLOCK_TEXT, peer), L.REQ_BLOCK, L.MD_CANCEL, function()
       local ok, why = R.Block(peer)
       if not ok then
-        -- v0.15.1 (K5): Sperrliste voll: sichtbar melden, nichts verwerfen
+        -- v0.16.1 (K5): Sperrliste voll: sichtbar melden, nichts verwerfen
         if why == "full" then tab.counts:SetText(L.REQ_BLOCK_FULL) end
         return
       end
@@ -196,7 +196,7 @@ function UI.BuildModernChar(p)
     tab.list:SetData(rows, true)
     tab.empty:SetShown(#rows == 0)
     if #rows == 0 then tab.empty:SetText(L.REQ_EMPTY .. "\n" .. L.REQ_EMPTY_HINT) end
-    tab.clear.SetEnabled(c.done > 0 or (R.Counts("in").done + R.Counts("out").done) > 0) -- v0.15.1 (K4): Punkt, kein Doppelpunkt
+    tab.clear.SetEnabled(c.done > 0 or (R.Counts("in").done + R.Counts("out").done) > 0) -- v0.16.1 (K4): Punkt, kein Doppelpunkt
     tab.RefreshButtons()
     local w = ns.Modern and ns.Modern.Peek and ns.Modern.Peek()
     if w and w.RefreshNav then w.RefreshNav() end
@@ -204,7 +204,7 @@ function UI.BuildModernChar(p)
 
   function tab.Refresh()
     tab.Redraw()
-    -- v0.15.1 (K3): erst als gesehen markieren, wenn die Seite wirklich sichtbar ist (Fenster zu = nichts gesehen)
+    -- v0.16.1 (K3): erst als gesehen markieren, wenn die Seite wirklich sichtbar ist (Fenster zu = nichts gesehen)
     if R and p:IsVisible() then R.MarkSeen() end
   end
   function tab.Leave() pcall(W.CloseMenu) end

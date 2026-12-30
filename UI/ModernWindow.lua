@@ -549,7 +549,7 @@ local function BuildSettings(page, f)
   v.blockedBtn = W.Button(v.blockedRow, L.SET_BLOCKED_PICK, 140, "default", function(self)
     local items = {}
     for i, n in ipairs(ns.Requests and ns.Requests.Blocked() or {}) do
-      if i > 12 then break end -- v0.15.1 (K5): Menü zeigt 12; nach dem Entsperren rücken die nächsten nach (Hinweis am Knopf)
+      if i > 12 then break end -- v0.16.1 (K5): Menü zeigt 12; nach dem Entsperren rücken die nächsten nach (Hinweis am Knopf)
       items[#items + 1] = { key = n, label = string.format(L.SET_UNBLOCK, n) }
     end
     if #items == 0 then return end
