@@ -453,6 +453,10 @@ local function InitDB()
   db.chars = db.chars or {}
   if db.quiet == nil then db.quiet = true end -- Ruhiger Modus: Standard an
   if type(db.guild) ~= "table" then db.guild = {} end -- Gildensync (v0.4): fremde Daten getrennt von db.chars
+  -- v0.15.0: Anfragen über das Addon (Liste, Sperrliste); fehlende oder kaputte Felder werden neu angelegt
+  if type(db.requests) ~= "table" then db.requests = {} end
+  if type(db.requests.list) ~= "table" then db.requests.list = {} end
+  if type(db.requests.blocked) ~= "table" then db.requests.blocked = {} end
   -- Migration: Keys mit leerem Realm ("-Name") auf Platzhalter-Realm umstellen.
   local fix = {}
   for key in pairs(db.chars) do

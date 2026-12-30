@@ -48,7 +48,7 @@ local win = n.Modern.Peek()
 check(win and win:IsShown() and win == n.GetWindow(), "Modern-Fenster offen")
 check(n.Blizz.Peek() == nil and n.Flat.Peek() == nil, "andere Stile nicht gebaut")
 check(UISpecialFrames[1] == "TheSpikeModernFrame", "ESC schließt (UISpecialFrames)")
-check(#win.tabs == 5 and win.tabs[5].key == "patchnotes" and win.tabs[4].key == "plan", "5 Seiten, Patchnotes zuletzt")
+check(#win.tabs == 6 and win.tabs[6].key == "patchnotes" and win.tabs[4].key == "plan" and win.tabs[5].key == "char", "6 Seiten, Patchnotes zuletzt, Mein Charakter nach Einkaufsliste")
 check(win.title._text == "Gilde", "Seitentitel Gilde: " .. tostring(win.title._text))
 check(win.syncButton ~= nil and win.settingsPage ~= nil, "Fußzeilenknopf + Einstellungsseite")
 
@@ -266,7 +266,7 @@ do
   check(M and M.sideHead >= M.subBottom + 12, "Seitenleiste: Kopf endet mind. 12 px unter dem Untertitel (" .. tostring(M and M.sideHead) .. " >= " .. tostring(M and M.subBottom) .. "+12)")
   check(M.sideHead - M.subBottom >= 8, "Untertitel-Unterkante < erste Navigationszeile - 8 px")
   check(M.logo == 88, "Logo bleibt 88 px")
-  check(M.sideHead + 5 * M.navH + 100 <= 600, "Navigation (5 Seiten) + Einstellungen/Version passen in Fensterhöhe 600")
+  check(M.sideHead + 6 * M.navH + 100 <= 600, "Navigation (6 Seiten) + Einstellungen/Version passen in Fensterhöhe 600")
 
   -- Gildenname als Titel
   local oldG, oldI = GetGuildInfo, IsInGuild
@@ -673,4 +673,40 @@ do
     lw.xButton._scripts.OnClick(lw.xButton)
     check(not lw:IsShown(), "Log-Fenster: X schließt")
   end
+end
+
+-- ---------------------------------------------------------------- v0.15.0: Seite "Mein Charakter"
+do
+  local R = n.Requests
+  local db = n.DB()
+  db.requests = { list = {
+    { dir = "in", id = "aaaa", rem = "zz11", peer = "Berta", rid = 11, qty = 2, name = "Trank", items = { { id = 1001, qty = 3 } }, note = "", at = time() - 3600, status = "open", new = true },
+    { dir = "out", id = "bbbb", peer = "Anna", rid = 12, qty = 1, name = "Elixier", items = {}, note = "", at = time() - 7200, status = "declined", reason = 2 },
+  }, blocked = { "Carl" } }
+  R.state.checked = false
+  n.ShowWindow("char")
+  win = n.Modern.Peek()
+  check(win.activeKey == "char", "Seite Mein Charakter öffnet")
+  local char
+  for _, t in ipairs(win.tabs) do if t.key == "char" then char = t.ui end end
+  check(char ~= nil and char.list ~= nil, "Seite gebaut (kein leerer Tab)")
+  check(R.Unseen() == 0, "geöffnete Seite: Neues gesehen (Punkt weg)")
+  check(R.Counts("in").open == 1 and R.Counts("out").declined == 1, "Zähler je Status")
+  char.sel = R.List("in")[1]
+  char.RefreshButtons()
+  check(char.bAccept:IsShown() and char.bDecline:IsShown() and char.bWhisper:IsShown() and char.bBlock:IsShown(), "Eingehend: Annehmen/Ablehnen/Flüstern/Sperren sichtbar")
+  char.bAccept._scripts.OnClick(char.bAccept)
+  check(char.sel.status == "accepted", "Annehmen setzt Status")
+  char.dirSeg.Select("out") char.Redraw()
+  check(R.List("out")[1].status == "declined" and not char.bAccept:IsShown(), "Ausgehend: abgelehnt, kein Annehmen")
+  -- Stilwechsel mit unbekanntem Tab
+  n.ShowWindow("char")
+  n.SetStyle("flat")
+  check(n.Flat.Peek() and n.Flat.Peek():IsShown() and n.Flat.Peek().activeKey == "chars", "Stilwechsel von 'char' nach Einfach: Tab fällt auf 'chars' zurück (kein leerer Tab)")
+  n.SetStyle("modern")
+  n.ShowWindow("char")
+  check(n.Modern.Peek().activeKey == "char", "zurück im Modern-Stil: Seite wieder da")
+  -- Quelltext: keine Hooks, kein Chat
+  local f = assert(io.open(ROOT_DIR .. "/UI/ModernChar.lua", "rb")) local src = f:read("a") f:close()
+  check(not src:find("hooksecurefunc") and not src:find("HookScript") and not src:find("SendChatMessage") and not src:find("RegisterEvent") and not src:find("PlaySound"), "ModernChar.lua: keine Hooks/Events/Chat/Sound")
 end

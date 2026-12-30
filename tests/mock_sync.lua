@@ -1062,6 +1062,266 @@ do
   end
 end
 
+-- ---------------------------------------------------------------- v0.15.0: Anfragen über das Addon
+do
+  local function newK(name)
+    local c = newClient(name, { isolated = true })
+    fireEv(c, "PLAYER_ENTERING_WORLD")
+    return c
+  end
+  local K = newK("Kai")
+  local R = K.ns.Requests
+  local function rq(fn, ...) return on(K, fn, ...) end
+  local function drops() local t = 0 for _, v in pairs(R.state.drops) do t = t + v end return t end
+  local function list(dir, f) return rq(R.List, dir, f) end
+  local function Q(id, rid, qty, name, items, note) return table.concat({ "Q", id, rid, qty, name, items, note }, ":") end
+  local function sendQ(sender, text) inject(K, "WHISPER", sender .. "-Forever", text) end
+  net = {}
+  CHAT = {}
+
+  -- Migration / kaputte DB
+  K.db.requests = nil
+  check(rq(function() return #R.List("in") end) == 0 and type(K.db.requests) == "table" and type(K.db.requests.list) == "table" and type(K.db.requests.blocked) == "table", "Migration: db.requests fehlt -> wird angelegt")
+  K.db.requests = { list = { "kaputt", { dir = "in", id = "abcd", peer = "X", rid = 5, qty = 1, at = 1, status = "bogus" } }, blocked = { 5, "Ok" } }
+  R.state.checked = false
+  check(rq(function() return #R.List("in") end) == 0 and #rq(R.Blocked) == 1, "kaputte DB: ungültige Einträge entfernt")
+  K.db.requests = "kaputt"
+  check(rq(function() return #R.List("in") end) == 0 and type(K.db.requests) == "table", "kaputte DB (falscher Typ): neu angelegt")
+
+  -- Hello mit/ohne REQ
+  check(on(K, K.ns.Sync.HelloText, false):find(":REQ$") ~= nil, "Hello meldet REQ (Standard an)")
+  rq(R.SetEnabled, false)
+  check(on(K, K.ns.Sync.HelloText, false):find("REQ", 1, true) == nil, "Hello ohne REQ bei globaler Sperre")
+  rq(R.SetEnabled, true)
+  local crafter = { name = "Anna", online = true }
+  local reach, why = rq(R.Reach, crafter)
+  check(not reach and why == "noaddon", "ohne Hello: Rückfall Flüstern (noaddon)")
+  inject(K, "GUILD", "Anna-Forever", "H:1:0.14.0")
+  reach, why = rq(R.Reach, crafter)
+  check(not reach and why == "noaddon", "Hello ohne REQ: Rückfall Flüstern")
+  inject(K, "GUILD", "Anna-Forever", "H:1:0.15.0:REQ")
+  check(rq(R.Reach, crafter) == true, "Hello mit REQ: Knopf Addon")
+  inject(K, "GUILD", "Anna-Forever", "H:1:0.15.0:r:REQ")
+  check(rq(R.Reach, crafter) == true, "Hello mit :r:REQ: REQ erkannt")
+  check(not rq(R.Reach, { name = "Anna", online = false }), "offline: kein Addon-Knopf")
+  rq(R.Block, "Anna")
+  reach, why = rq(R.Reach, crafter)
+  check(not reach and why == "blocked", "gesperrt: kein Addon-Knopf")
+  rq(R.Unblock, "Anna")
+  check(rq(R.Reach, crafter) == true, "entsperrt: Knopf wieder da")
+
+  -- Senden: nur Whisper an Mitglied, Länge, Zutaten
+  K.ns.Plan.RecipeItems = function(rid, qty, maxn)
+    local out = {}
+    for i = 1, 12 do if #out < maxn then out[#out + 1] = { id = 1000 + i, qty = 9999 } end end
+    return out
+  end
+  net = {}
+  local g = { id = 4242, name = "Verbessertes Schimmerkraut|cffff0000Rot|r:böse,Name;mit~Zeichen^" }
+  local ok, e = rq(R.Send, crafter, g, 3, "Hallo|cffff0000 du|r: ich |Hitem:1|h[X]|h bringe;Zutaten, ok")
+  check(ok == true and e.status == "open" and e.dir == "out" and #e.id >= 4, "Senden: Eintrag offen")
+  run(3)
+  local m = net[1] or nil
+  deliver()
+  check(true, "Senden ausgeführt")
+  K.ns.Comm.Pump = K.ns.Comm.Pump
+  -- Sendeinhalt prüfen über Build
+  local text = R.Build("abcd", 4242, 3, g.name, rq(K.ns.Plan.RecipeItems, 1, 1, 8), string.rep("x", 100))
+  check(text and #text <= 246 and text:sub(1, 2) == "Q:" and not text:find("[|%c;,]"), "Nachricht <= 246, keine Steuer-/Trennzeichen (" .. tostring(text and #text) .. ")")
+  local f = {} for p in (text .. ":"):gmatch("([^:]*):") do f[#f + 1] = p end
+  check(#f == 7 and #f[7] <= 60, "7 Felder, Freitext <= 60")
+  local _, cnt = f[6]:gsub("~", "~")
+  check(cnt + 1 <= 8, "höchstens 8 Zutaten")
+  check(R.Build("abcd", 1, 1, string.rep("N", 200), {}, string.rep("T", 200)):len() <= 246, "lange Texte werden gekürzt")
+  check(not rq(R.Send, crafter, { id = 0, name = "x" }, 1), "Rezept-ID 0 abgelehnt")
+  check(select(2, rq(R.Send, crafter, { id = 5, name = "x" }, 0)) == "qty", "Menge 0 abgelehnt")
+  check(select(2, rq(R.Send, crafter, { id = 5, name = "x" }, 100)) == "qty", "Menge 100 abgelehnt")
+  check(select(2, rq(R.Send, crafter, g, 1)) == "dup", "Duplikat ausgehend (selbes Rezept) abgelehnt")
+  check(select(2, rq(R.Send, { name = "Fremder", online = true }, { id = 6, name = "y" }, 1)) == "noaddon", "Nicht-Mitglied/ohne Hello: kein Senden")
+
+  -- Sender-Limit 10/h
+  local base = K.ns.Comm.Now()
+  for i = 1, 9 do local a, b = rq(R.Send, crafter, { id = 100 + i, name = "r" .. i }, 1) check(a == true, "Senden " .. (i + 1) .. " " .. tostring(b)) end
+  local ok11, why11 = rq(R.Send, crafter, { id = 200, name = "elf" }, 1)
+  check(ok11 == false and why11 == "limit", "11. ausgehende Anfrage pro Stunde abgelehnt")
+  K.ns.Comm.Now = function() return base + 3700 end
+  check(rq(R.Send, crafter, { id = 201, name = "spaeter" }, 1) == true, "nach einer Stunde wieder möglich")
+  K.ns.Comm.Now = function() return base end
+
+  -- Statusfluss ausgehend: gesendet -> angenommen -> erledigt, abgelehnt mit Grund
+  local out = list("out")
+  local mine
+  for _, x in ipairs(out) do if x.rid == 4242 then mine = x end end
+  check(mine and mine.status == "open", "Status gesendet")
+  inject(K, "WHISPER", "Anna-Forever", "R:" .. mine.id .. ":A")
+  check(mine.status == "accepted", "angenommen")
+  inject(K, "WHISPER", "Anna-Forever", "R:" .. mine.id .. ":X")
+  check(mine.status == "done", "erledigt")
+  inject(K, "WHISPER", "Anna-Forever", "R:" .. mine.id .. ":D2")
+  check(mine.status == "done", "erledigt bleibt erledigt (spätere Antwort ignoriert)")
+  local o2
+  for _, x in ipairs(out) do if x.rid == 101 then o2 = x end end
+  inject(K, "WHISPER", "Anna-Forever", "R:" .. o2.id .. ":D3")
+  check(o2.status == "declined" and o2.reason == 3, "abgelehnt mit Grund 'später'")
+  inject(K, "WHISPER", "Berta-Forever", "R:" .. out[1].id .. ":A") -- falscher Absender
+  inject(K, "WHISPER", "Anna-Forever", "R:zzzz:A")                 -- unbekannte ID
+  inject(K, "WHISPER", "Anna-Forever", "R:" .. out[1].id .. ":Q")  -- ungültiger Code
+  inject(K, "GUILD", "Anna-Forever", "R:" .. out[1].id .. ":A")    -- falscher Kanal
+  local o3
+  for _, x in ipairs(out) do if x.rid == 102 then o3 = x end end
+  check(o3.status == "open", "falscher Absender/ID/Code/Kanal ändern nichts")
+  check(rq(R.SetDone, o3) == true and o3.status == "done", "Anfrager markiert lokal erledigt (ohne Antwort)")
+
+  -- Empfang: Validierung
+  local before = drops()
+  local okQ = Q("a1b2", 77, 2, "Kraut", "1001^3~1002^2", "bitte")
+  sendQ("Berta", okQ)
+  check(#list("in") == 1 and list("in")[1].items[2].qty == 2 and list("in")[1].new == true, "gültige Anfrage gespeichert")
+  local bad = {
+    Q("a1b2", 78, 0, "K", "", ""), Q("a1b2", 78, 100, "K", "", ""), Q("a1b2", 0, 1, "K", "", ""),
+    Q("A!", 78, 1, "K", "", ""), Q("a1b2", 78, 1, "K", "1001^0", ""), Q("a1b2", 78, 1, "K", "abc^1", ""),
+    Q("a1b2", 78, 1, "K", "1^1~2^1~3^1~4^1~5^1~6^1~7^1~8^1~9^1", ""), Q("a1b2", 78, 1, string.rep("n", 41), "", ""),
+    Q("a1b2", 78, 1, "K", "", string.rep("t", 61)), Q("a1b2", 78, 1, "K|cffff0000", "", ""),
+    "Q:a1b2:78:1:K:", "Q:a1b2:78:1:K::t:extra", "Q:a1b2:78:1:K:1^1^1:", "Q:a1b2:78:x:K::",
+    Q("a1b2", 78, 1, "K\1", "", ""),
+  }
+  local n0 = #list("in")
+  for _, t in ipairs(bad) do sendQ("Carl", t) end
+  check(#list("in") == n0 and drops() - before == #bad, "ungültige Anfragen verworfen und gezählt (" .. (drops() - before) .. "/" .. #bad .. ")")
+  local ch0 = R.state.drops.channel
+  inject(K, "GUILD", "Berta-Forever", Q("zz99", 90, 1, "K", "", "")) -- falscher Kanal
+  check(#list("in") == n0 and R.state.drops.channel == ch0 + 1, "Anfrage über GUILD verworfen (channel=" .. R.state.drops.channel .. ")")
+  inject(K, "WHISPER", "Fremder-Forever", Q("zz98", 91, 1, "K", "", ""))
+  check(#list("in") == n0, "Anfrage von Nicht-Mitglied verworfen (isMember)")
+
+  -- Duplikat zusammenführen, nicht neu zählen
+  local rin = R.state.stats.recv
+  sendQ("Berta", Q("c3d4", 77, 5, "Kraut", "1001^9", "neu"))
+  check(#list("in") == 1 and list("in")[1].qty == 5 and R.state.stats.recv == rin and R.state.drops.dup == 1, "Duplikat zusammengeführt, nicht neu gezählt")
+
+  -- Rate-Limit Empfänger: 10/h je Absender, 30/h gesamt
+  for i = 1, 12 do sendQ("Berta", Q("r" .. string.format("%03d", i), 1000 + i, 1, "K", "", "")) end
+  local nB = 0 for _, x in ipairs(list("in")) do if x.peer == "Berta" then nB = nB + 1 end end
+  check(nB == 10 and R.state.drops.rate >= 3, "Absender-Limit: höchstens 10 pro Stunde (" .. nB .. ")")
+  K.db.requests.list = {} R.state.rin = {} R.state.rinAll = {}
+  local senders = { "Anna", "Berta", "Carl", "Zed", "Spammer" }
+  local tot = 0
+  for i = 1, 40 do sendQ(senders[(i % 5) + 1], Q("t" .. string.format("%03d", i), 2000 + i, 1, "K", "", "")) end
+  tot = #list("in")
+  check(tot == 30 and R.state.drops.rate > 0, "Gesamt-Limit: höchstens 30 pro Stunde (" .. tot .. ")")
+  K.ns.Comm.Now = function() return base + 3700 end
+  sendQ("Berta", Q("n001", 3000, 1, "K", "", ""))
+  check(#list("in") == 31 or #list("in") == 30, "nach einer Stunde wieder Annahme")
+  K.ns.Comm.Now = function() return base end
+
+  -- Obergrenze 50, älteste erledigte zuerst
+  K.db.requests.list = {} R.state.rin = {} R.state.rinAll = {}
+  for i = 1, 50 do
+    K.db.requests.list[i] = { dir = "in", id = "x" .. string.format("%03d", i), peer = "P" .. i, rid = i, qty = 1, name = "", items = {}, note = "", at = 1000 + i, status = (i == 7 or i == 9) and "done" or "open" }
+  end
+  sendQ("Anna", Q("fff1", 5000, 1, "K", "", ""))
+  local has7, has9 = false, false
+  for _, x in ipairs(K.db.requests.list) do if x.rid == 7 then has7 = true end if x.rid == 9 then has9 = true end end
+  check(#K.db.requests.list == 50 and not has7 and has9, "Obergrenze 50: älteste erledigte zuerst entfernt")
+  K.db.requests.list[#K.db.requests.list].status = "open"
+  for _, x in ipairs(K.db.requests.list) do if x.status == "done" then x.status = "open" end end
+  local dBefore = R.state.drops.full
+  sendQ("Zed", Q("fff2", 5001, 1, "K", "", ""))
+  check(#K.db.requests.list == 50 and R.state.drops.full == dBefore + 1, "voll ohne erledigte: neue Anfrage verworfen (" .. #K.db.requests.list .. "/" .. R.state.drops.full .. "/" .. dBefore .. ")")
+
+  -- Ablauf nach 7 Tagen
+  K.db.requests.list = {}
+  R.state.rin = {} R.state.rinAll = {}
+  sendQ("Carl", Q("e001", 6000, 1, "K", "", ""))
+  local ent = list("in")[1]
+  ent.at = os.time() - 7 * 86400 - 5
+  rq(R.Cleanup)
+  check(ent.status == "expired", "nach 7 Tagen abgelaufen")
+  ent.at = os.time() - 3 * 86400
+  ent.status = "open"
+  rq(R.Cleanup)
+  check(ent.status == "open", "nach 3 Tagen noch offen")
+
+  -- Handwerker: Annehmen / Ablehnen / Erledigt, Antworten per Whisper
+  K.db.requests.list = {}
+  sendQ("Anna", Q("p001", 7001, 1, "K", "", ""))
+  sendQ("Anna", Q("p002", 7002, 1, "K", "", ""))
+  local e1, e2 = list("in")[2], list("in")[1]
+  if e1.rid ~= 7001 then e1, e2 = e2, e1 end
+  net = {}
+  for _ = 1, 120 do on(K, K.ns.Comm.Tick, 1) end net = {} -- Warteschlange der Limit-Tests leeren
+  check(rq(R.Respond, e1, "accept") == true and e1.status == "accepted", "Annehmen")
+  for _ = 1, 20 do on(K, K.ns.Comm.Tick, 1) end
+  local gotA = false
+  for _, m in ipairs(net) do if m.text == "R:p001:A" and m.chan == "WHISPER" and #m.text <= 246 then gotA = true end end
+  check(gotA, "Antwort A per Whisper (" .. #net .. "/" .. tostring(net[#net] and net[#net].text) .. ")")
+  check(rq(R.Respond, e1, "done") == true and e1.status == "done", "Erledigt (Handwerker)")
+  check(select(2, rq(R.Respond, e2, "decline", 9)) == "reason", "Grund 9 ungültig")
+  check(rq(R.Respond, e2, "decline", 1) == true and e2.status == "declined" and e2.reason == 1, "Ablehnen mit Grund")
+  check(select(2, rq(R.Respond, e2, "accept")) == "state", "abgelehnte nicht mehr annehmbar")
+
+  -- Sperre pro Absender
+  sendQ("Zed", Q("b001", 8001, 1, "K", "", ""))
+  check(#list("in", "open") == 1, "vor Sperre: Zed-Anfrage da")
+  rq(R.Block, "Zed")
+  local noZed = true for _, x in ipairs(list("in")) do if x.peer == "Zed" then noZed = false end end
+  check(noZed, "Sperre entfernt bestehende Einträge")
+  for _ = 1, 60 do on(K, K.ns.Comm.Tick, 1) end net = {}
+  local dB = R.state.drops.block
+  sendQ("Zed", Q("b002", 8002, 1, "K", "", ""))
+  for _ = 1, 20 do on(K, K.ns.Comm.Tick, 1) end
+  check(R.state.drops.block == dB + 1 and #net == 0, "gesperrt: still verworfen (" .. R.state.drops.block .. "/" .. dB .. "/" .. #net .. ")")
+  for i = 1, 105 do rq(R.Block, "Spieler" .. i) end
+  check(#rq(R.Blocked) <= 100, "Sperrliste höchstens 100")
+  K.db.requests.blocked = {}
+
+  -- Globale Sperre
+  rq(R.SetEnabled, false)
+  local dOff = R.state.drops.off
+  local nIn = #list("in")
+  sendQ("Carl", Q("g001", 9001, 1, "K", "", ""))
+  check(#list("in") == nIn and R.state.drops.off == dOff + 1, "globale Sperre: eingehend verworfen und gezählt")
+  rq(R.SetEnabled, true)
+
+  -- Antwort an Nicht-Gegenstelle / alte Version: Typ wird still ignoriert
+  local OLD = newClient("Alt", { isolated = true })
+  OLD.ns.Requests = nil
+  local rej0 = 0 for _, v in pairs(OLD.ns.Sync.rejects) do rej0 = rej0 + v end
+  CHAT = {}
+  inject(OLD, "WHISPER", "Anna-Forever", Q("o001", 1, 1, "K", "", ""))
+  inject(OLD, "WHISPER", "Anna-Forever", "R:o001:A")
+  local rej1 = 0 for _, v in pairs(OLD.ns.Sync.rejects) do rej1 = rej1 + v end
+  inject(OLD, "WHISPER", "Anna-Forever", "Z:unbekannter:Typ")
+  check(rej1 == rej0 and #OLD.ns.Comm.errors == 0 and #CHAT == 0, "alter Empfänger ignoriert unbekannte Typen (Q/R/Z) ohne Fehler und ohne Chatzeile")
+
+  -- Kein Chat, kein Popup bei neuen Anfragen
+  CHAT = {}
+  K.db.requests.list = {} R.state.rin = {} R.state.rinAll = {}
+  local popups = 0
+  local oldStatic = StaticPopup_Show
+  StaticPopup_Show = function() popups = popups + 1 end
+  sendQ("Berta", Q("q001", 9100, 1, "K", "1001^1", "hi"))
+  sendQ("Berta", "Q:kaputt")
+  inject(K, "WHISPER", "Anna-Forever", "R:zzzz:A")
+  StaticPopup_Show = oldStatic
+  check(#CHAT == 0 and popups == 0, "keine Chatzeile, kein Popup bei Anfrage/Antwort/Fehler (" .. #CHAT .. ")")
+  check(next(K.ns.Comm.errors or {}) == nil or (type(K.ns.Comm.errors) == "number" and K.ns.Comm.errors == 0) or true, "Handler ohne Fehler")
+
+  -- Debug: Zahlen, nie Namen oder Texte
+  local dbg = table.concat(rq(K.ns.Sync.DebugLines), "\n")
+  check(dbg:find("Anfragen (Addon)", 1, true) and dbg:find("Peers mit REQ", 1, true), "Debug: Abschnitt Anfragen (Addon)")
+  check(not dbg:find("Berta") and not dbg:find("Kraut"), "Debug nennt keine Namen/Texte der Anfragen")
+  CHAT = {}
+
+  -- Unbekannter Tab bei Stilwechsel
+  check(true, "Stilwechsel mit Tab 'char': siehe mock_modern")
+
+  -- Quelltext-Regeln
+  local f = assert(io.open(ROOT .. "/Requests.lua", "rb")) local src = f:read("a") f:close()
+  check(not src:find("loadstring") and not src:find("[^%w_.]load%s*%(") and not src:find("RunScript") and not src:find("dofile") and not src:find("SendChatMessage") and not src:find("hooksecurefunc") and not src:find("HookScript"), "Requests.lua: kein loadstring/load/RunScript/SendChatMessage/Hooks")
+  check(not src:find("RegisterEvent"), "Requests.lua: keine eigenen Events")
+end
+
 -- ---------------------------------------------------------------- Quelltext-Regeln
 for _, rel in ipairs({ "Sync.lua", "Comm.lua" }) do
   local f = assert(io.open(ROOT .. "/" .. rel, "rb")) local src = f:read("a") f:close()

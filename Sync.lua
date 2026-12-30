@@ -725,8 +725,25 @@ local function ver()
   return cut(v, 16)
 end
 
+-- v0.15.0: Fähigkeits-Flag ":REQ" am Ende = "nimmt Anfragen über das Addon an". Ältere Versionen lesen nur ":r" an
+-- Stelle 4 und ignorieren alles andere; ein Hello ohne ":r" beantworten sie wie bisher.
 local function helloText(reply)
-  return "H:" .. PROTO .. ":" .. ver() .. (reply and ":r" or "")
+  local req = ns.Requests and ns.Requests.Enabled and ns.Requests.Enabled()
+  return "H:" .. PROTO .. ":" .. ver() .. (reply and ":r" or "") .. (req and ":REQ" or "")
+end
+Sync.HelloText = helloText
+
+-- Gegenstelle für das Anfrage-Modul: Protokoll, Version, REQ-Flag, Whisper-Ziel (nie Roh-Tabelle)
+function Sync.PeerInfo(name)
+  local p = st.peers[short(name)]
+  if not p then return nil end
+  return { proto = p.proto, ver = p.ver, req = p.req == true, target = p.target }
+end
+
+function Sync.ReqPeerCount()
+  local n = 0
+  for _, p in pairs(st.peers) do if p.req == true and p.proto == PROTO then n = n + 1 end end
+  return n
 end
 
 -- Fingerabdruck-Liste in Nachrichten packen und senden.
@@ -828,10 +845,14 @@ local function onHello(sender, channel, text)
   if not proto or type(v) ~= "string" or #v > 16 or not v:match("^[%w%.%-_]*$") then return reject("H ungültig") end
   local p = peer(sender)
   if not p then return reject("zu viele Peers") end
-  p.proto, p.ver = proto, v
+  local reply, req = false, false
+  for i = 4, 5 do
+    if f[i] == "r" then reply = true elseif f[i] == "REQ" then req = true end -- Unbekanntes wird ignoriert
+  end
+  p.proto, p.ver, p.req = proto, v, req
   if channel == "GUILD" then p.viaGuild = true end
   if ns.Update and ns.Update.Seen then pcall(ns.Update.Seen, sender, v) end -- Update-Hinweis (nur Version, geprüft)
-  if f[4] == "r" or channel ~= "GUILD" or proto ~= PROTO then return end
+  if reply or channel ~= "GUILD" or proto ~= PROTO then return end
   local s, clock = short(sender), Comm.Now()
   if st.lastReply[s] and clock - st.lastReply[s] < HELLO_COOLDOWN then return end
   st.lastReply[s] = clock
@@ -948,7 +969,13 @@ local function onData(sender, channel, text)
   end
 end
 
-local HANDLERS = { H = onHello, S = onSets, G = onRequest, D = onData }
+-- v0.15.0: Anfragen über das Addon (Q = Anfrage, R = Antwort). Prüfung und Speicherung: Requests.lua.
+Sync.util = { short = short, split = split, toInt = toInt, clean = clean, cut = cut, okText = okText, reject = reject }
+local function onReqMsg(sender, channel, text)
+  if ns.Requests and ns.Requests.OnMessage then ns.Requests.OnMessage(sender, channel, text) end
+end
+
+local HANDLERS = { H = onHello, S = onSets, G = onRequest, D = onData, Q = onReqMsg, R = onReqMsg }
 
 function Sync.OnMessage(prefix, text, channel, sender)
   if prefix ~= Comm.PREFIX then return end
@@ -978,7 +1005,10 @@ function Sync.OnMessage(prefix, text, channel, sender)
     local p = peer(sender)
     if p then p.viaGuild = true end
   end
-  ns.Log("INFO", "Sync " .. text:sub(1, 1) .. " von " .. short(sender) .. " (" .. channel .. ", " .. #text .. " Zeichen)")
+  local kind = text:sub(1, 1)
+  if kind ~= "Q" and kind ~= "R" then -- Anfragen: nie Namen ins Log
+    ns.Log("INFO", "Sync " .. kind .. " von " .. short(sender) .. " (" .. channel .. ", " .. #text .. " Zeichen)")
+  end
   local ok, err = pcall(h, sender, channel, text)
   if not ok then Comm.NoteError("Sync: " .. tostring(err)) end
 end
@@ -1082,7 +1112,11 @@ Comm.onTick = function(clock)
     nextAt.roster = clock + 300
     if st.started then Sync.UpdateRoster(true) Sync.PurgeEchoes() end
   end
-  if clock >= nextAt.clean then nextAt.clean = clock + 3600 pcall(Sync.Cleanup) end
+  if clock >= nextAt.clean then
+    nextAt.clean = clock + 3600
+    pcall(Sync.Cleanup)
+    if ns.Requests then pcall(ns.Requests.Cleanup) end
+  end
 end
 
 -- ---------------------------------------------------------------- Start, Schalter, Status
@@ -1154,6 +1188,10 @@ function Sync.DebugLines()
     .. ", verworfen " .. Comm.stats.dropped .. ", Wiederholungen " .. Comm.stats.retried .. ", pausiert " .. Comm.stats.paused .. ") | Empfangen: " .. stats.recv
     .. " | Sets gespeichert: " .. stats.sets .. " | Eigenes Echo: " .. stats.echo .. " | verworfen: " .. stats.rejected
   if ns.Update then lines[#lines + 1] = ns.Update.Line() end
+  if ns.Requests then
+    local okR, rl = pcall(ns.Requests.DebugLines)
+    if okR and type(rl) == "table" then for _, l in ipairs(rl) do lines[#lines + 1] = l end end
+  end
   local gt = guildTable(false)
   local owners = {}
   for owner, e in pairs(gt or {}) do if type(e) == "table" then owners[#owners + 1] = owner end end

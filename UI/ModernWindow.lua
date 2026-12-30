@@ -29,9 +29,10 @@ local NAV = {
   { key = "profs", label = "TAB_PROFS", glyph = "hammer" },
   { key = "recipes", label = "TAB_RECIPES", glyph = "book" },
   { key = "plan", label = "TAB_PLAN", glyph = "plus" },
+  { key = "char", label = "TAB_CHAR", glyph = "users" },
   { key = "patchnotes", label = "TAB_PATCHNOTES", glyph = "note" },
 }
-local SUBS = { profs = "MD_SUB_PROFS", recipes = "MD_SUB_RECIPES", plan = "MD_SUB_PLAN", settings = "MD_SUB_SET" }
+local SUBS = { profs = "MD_SUB_PROFS", recipes = "MD_SUB_RECIPES", plan = "MD_SUB_PLAN", char = "MD_SUB_CHAR", settings = "MD_SUB_SET" }
 
 -- ---------------------------------------------------------------- Umgebung für übernommene Seiten
 local function LegacyEnv()
@@ -542,6 +543,19 @@ local function BuildSettings(page, f)
   v.minimap = SwitchRow(c2, L.SET_MINIMAP, L.SET_MINIMAP_HINT, function(on) ns.SetMinimapButtonShown(on) end)
   v.patchnotes = SwitchRow(c2, L.SET_PATCHNOTES, L.SET_PATCHNOTES_HINT, function(on) ns.Settings().patchnotesOnUpdate = on and true or false end)
   v.updateChat = SwitchRow(c2, L.SET_UPDCHAT, L.SET_UPDCHAT_HINT, function(on) if ns.Update then ns.Update.SetChat(on) end end)
+  v.requests = SwitchRow(c2, L.SET_REQUESTS, L.SET_REQUESTS_HINT, function(on) if ns.Requests then ns.Requests.SetEnabled(on) end end)
+  -- Gesperrte Spieler: Zeile mit Knopf "Entsperren..." (Menü mit den Namen)
+  v.blockedRow = AddRow(c2, L.SET_BLOCKED, L.SET_BLOCKED_HINT)
+  v.blockedBtn = W.Button(v.blockedRow, L.SET_BLOCKED_PICK, 140, "default", function(self)
+    local items = {}
+    for i, n in ipairs(ns.Requests and ns.Requests.Blocked() or {}) do
+      if i > 12 then break end
+      items[#items + 1] = { key = n, label = string.format(L.SET_UNBLOCK, n) }
+    end
+    if #items == 0 then return end
+    W.Menu(self, items, nil, function(k) ns.Requests.Unblock(k) v.Refresh() end)
+  end)
+  v.blockedBtn:SetPoint("RIGHT", v.blockedRow, "RIGHT", -16, 0)
 
   -- Karte Daten
   local c3 = W.Card(left, L.MD_CARD_DATA)
@@ -573,6 +587,10 @@ local function BuildSettings(page, f)
     v.minimap.sw.SetOn(not (st.minimap and st.minimap.hide))
     v.patchnotes.sw.SetOn(ns.ShowPatchnotesOnUpdate())
     v.updateChat.sw.SetOn(ns.Update and ns.Update.ChatEnabled() or false)
+    v.requests.sw.SetOn(ns.Requests and ns.Requests.Enabled() or false)
+    local nb = ns.Requests and #ns.Requests.Blocked() or 0
+    v.blockedBtn.SetLabel(nb > 0 and (L.SET_BLOCKED_PICK .. " " .. nb) or L.SET_BLOCKED_NONE)
+    v.blockedBtn.SetEnabled(nb > 0)
     loading = false
   end
   page.Refresh = v.Refresh
@@ -687,6 +705,11 @@ local function Build()
         b.count:SetText(tostring(f.chars.model.counts.online))
       elseif b.key == "plan" and ns.Plan and ns.Plan.Count() > 0 then
         b.count:SetText(tostring(ns.Plan.Count()))
+      elseif b.key == "char" and ns.Requests then
+        -- Zähler: offene eingehende Anfragen; Punkt: Neues, solange die Seite nicht offen ist (kein Chat, kein Popup)
+        local okC, c = pcall(ns.Requests.Counts, "in")
+        if okC and c.open > 0 then b.count:SetText(tostring(c.open)) end
+        if f.activeKey ~= "char" and ns.Requests.Unseen() > 0 then b.dot:Show() b.count:SetText("") end
       elseif b.key == "patchnotes" and ns.Patchnotes and ns.Patchnotes.Pending() and f.activeKey ~= "patchnotes" then
         b.dot:Show()
       end
@@ -768,6 +791,7 @@ local function Build()
     profs = function(p) return UI.BuildModernProfs(p) end,
     recipes = function(p) return UI.BuildModernRecipes(p) end,
     plan = function(p) return UI.BuildModernPlan(p) end,
+    char = function(p) return UI.BuildModernChar(p) end,
     patchnotes = function(p) return UI.BuildModernPatchnotes(p) end,
   }
   for _, n in ipairs(NAV) do
@@ -782,6 +806,11 @@ local function Build()
     end
     if ui.Layout then pcall(ui.Layout, 900) end
     f.tabs[#f.tabs + 1] = { key = n.key, label = n.label, panel = panel, ui = ui }
+  end
+
+  -- Anfragen: Änderungen von Requests.lua zeichnen die Seite nur neu, wenn sie sichtbar ist
+  function f.RefreshRequests()
+    for _, t in ipairs(f.tabs) do if t.key == "char" and t.ui.OnChange then t.ui.OnChange() end end
   end
 
   f.settingsPage = CreateFrame("Frame", nil, host)

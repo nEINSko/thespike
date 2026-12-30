@@ -1,5 +1,9 @@
 # Patchnotes
 
+## 0.15.0 (30.12.2026)
+- Neu: Handwerker per Addon anfragen. Antworten auf „Mein Charakter“.
+- Anfragen lassen sich sperren oder in den Einstellungen abschalten.
+
 ## 0.14.0 (30.12.2026)
 - Neu: Einkaufslisten mit Namen, z. B. eine pro Raid. Wechseln und kopieren.
 - Echtes Minus in der Einkaufsliste. Eine Liste fasst nun 40 Rezepte.

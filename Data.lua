@@ -242,7 +242,9 @@ function ns.RequestCrafter(c, g)
     -- v0.5.4: offline -> Brief statt Flüstern. Rückgabe: "post", Status (filled/copy/pending/error)
     return "post", ns.RequestMail(c, g)
   end
-  local full = "/w " .. c.name .. " " .. ns.WhisperText(c.name, g)
+  -- v0.15.0: g.whisperFmt (Antwort an einen Anfrager) ersetzt den Standardtext; Name und Rezeptname stehen darin
+  local text = g.whisperFmt and string.format(g.whisperFmt, c.name, g.name) or ns.WhisperText(c.name, g)
+  local full = "/w " .. c.name .. " " .. text
   local st = ns.requestStats
   st.online = st.online + 1
   local function toCopy(cause)
@@ -577,6 +579,7 @@ function ns.ResetSettings()
   ns.Settings() -- Standardwerte (minimap.angle) wieder anlegen
   if ns.SetMinimapButtonShown then pcall(ns.SetMinimapButtonShown, true) end
   if syncWasOff and ns.Sync then pcall(ns.Sync.SetEnabled, true) end
+  if ns.Requests then pcall(ns.Requests.Announce) end -- Standard: Anfragen an, anderen das REQ-Flag neu melden
   if ns.ResetWindowPlace then ns.ResetWindowPlace() end
   if ns.ApplyScale then ns.ApplyScale() end
   if ns.Theme then pcall(ns.Theme.Apply) end

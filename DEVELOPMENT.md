@@ -204,6 +204,30 @@ Daten sind reiner Text (Rezept-IDs als Delta-Liste in Basis 36), werden nie ausg
 
 **Nur mit echten Spielern prüfbar:** Zustellung GUILD/WHISPER in Forever, tatsächliches Throttling, Roster-Funktionen (`GetGuildRosterInfo`, `C_GuildInfo.GuildRoster`), Verhalten bei leerem `GetRealmName`.
 
+## Anfragen über das Addon (v0.15.0)
+
+Nur Kontaktaufnahme: kein Handel, nichts wird automatisch in Chat oder Post geschrieben. Modul `Requests.lua`, Seite
+`UI/ModernChar.lua` ("Mein Charakter", nur Modern-Stil; in den anderen Stilen fällt `SetStyle` auf "chars" zurück).
+
+- **Nachrichten** (Protokoll 1, Prefix wie bisher, WHISPER, nur an Gildenmitglieder, je Nachricht <= 246):
+  - `Q:<id>:<rezept>:<menge>:<name>:<zutaten>:<text>` — id 4-8 Zeichen `[0-9a-z]`, rezept 1..9999999, menge 1..99,
+    name <= 40, zutaten `item^anzahl~...` (<= 8, anzahl 1..9999, nur Besitz), text <= 60. Keine `: , ; | ^ ~`/Steuerzeichen
+    in Textfeldern; `|c |r |H` werden vor dem Senden entfernt.
+  - `R:<id>:<code>` — `A` angenommen, `X` erledigt, `D1` beschäftigt, `D2` kann nicht, `D3` später.
+  - Hello bekommt am Ende `:REQ` (nur wenn "Anfragen per Addon" an ist). Ältere Versionen lesen nur `:r` und ignorieren den
+    Rest; unbekannte Typen Q/R ignorieren sie still (kein Zähler, keine Chatzeile). Fingerabdrücke/Set-Sync unverändert.
+- **Knopf** "Per Addon anfragen" nur bei: Handwerker online, Peer-Protokoll 1 mit REQ, nicht gesperrt, Sender-Limit frei.
+  Sonst bleibt der bisherige Weg (Flüstertext/Brief); der Tooltip nennt den Grund.
+- **Empfang** nur auf der Seite + Zähler/Punkt am Menüeintrag; keine Chatzeile, kein Popup, kein Sound, keine neuen Events
+  oder Timer (Ablauf und Aufräumen im stündlichen `Sync.Cleanup`).
+- **Limits**: Empfänger 10/h je Absender, 30/h gesamt, Duplikat (selbes Rezept, offen/angenommen) wird zusammengeführt und
+  nicht gezählt; Sender 10/h; 50 Einträge (älteste erledigte zuerst, sonst wird Neues verworfen); Ablauf nach 7 Tagen.
+- **Sperre**: global (`settings.acceptRequests`, Standard an; aus = kein `:REQ`, Eingehendes verworfen) und pro Absender
+  (`db.requests.blocked`, <= 100, volle Charnamen; still verworfen, bestehende Einträge entfernt). Verwaltung in den Einstellungen.
+- **Zustellung**: Fehlschlag -> Status "nicht zugestellt"; höchstens 1 Wiederholung nach 60 s.
+- **Debug**: Abschnitt "Anfragen (Addon)" mit Zahlen (nie Namen/Texte).
+- **Grenzen / später**: Platzhalter "Gesuchte Rezepte" (Quest-/Wiki-Links, Datenquelle offen) — nicht in dieser Version.
+
 ## Einkaufslisten (benannt, v0.14.0)
 
 - **Daten:** `db.plans = { order = {id,...}, lists = { [id] = { name, items = { {id=recipeID, name, prof, qty 1-999}, ... }, updated } }, active = id, migrated = true }`. Höchstens 20 Listen, je 40 Rezepte (`Plan.MAX_RECIPES`), Name 1-30 Zeichen. `Plans()` in Plan.lua prüft/repariert bei jedem Zugriff, wenn die Struktur nicht stimmt (fehlende Felder, Strings als Zahlen, doppelte Namen, ungültige `active`); wirft nie.

@@ -231,7 +231,32 @@ function UI.ModernDetail(parent)
 
   for i = 1, 2 do
     local b = W.Button(f, "", 150, "primary", function(self)
-      if self.crafter and d.current then ns.RequestCrafter(self.crafter, d.current) end
+      if not (self.crafter and d.current) then return end
+      if self.addon and ns.Requests then
+        -- v0.15.0: bewusster Knopfdruck; Menge aus der Einkaufsliste (sonst 1). Keine Chatzeile, Rückmeldung nur im Fenster.
+        local g = d.current
+        local qty = ns.Plan and ns.Plan.Qty(g.id) or 0
+        if qty < 1 then qty = 1 elseif qty > 99 then qty = 99 end
+        local ok, why = ns.Requests.Send(self.crafter, g, qty, "")
+        if ok then d.info:SetText(Col("success", string.format(L.REQ_SENT, self.crafter.name)))
+        else d.info:SetText(Col("warning", string.format(L["REQ_WHY_" .. string.upper(tostring(why))] or L.REQ_WHY_LIMIT, self.crafter.name))) end
+        d.Set(g, true)
+        return
+      end
+      ns.RequestCrafter(self.crafter, d.current)
+    end)
+    W.Tip(b, nil, function()
+      local c = b.crafter
+      if not c or c.isSelf then return nil end
+      if b.addon then
+        local okR, why = ns.Requests.Reach(c)
+        if why == "limit" then return L.REQ_WHY_LIMIT end
+        return string.format(L.REQ_TIP, c.name)
+      end
+      local _, why = ns.Requests and ns.Requests.Reach(c)
+      if why == "offline" then return string.format(L.REQ_WHY_OFFLINE, c.name) end
+      if why then return string.format(L["REQ_WHY_" .. string.upper(why)] or "", c.name) end
+      return nil
     end)
     b:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16 + (i - 1) * 158, 8)
     b:Hide()
@@ -270,7 +295,7 @@ function UI.ModernDetail(parent)
   end
 
   -- g = Rezeptgruppe aus dem Index; nil = Ruhezustand mit Hinweis
-  function d.Set(g)
+  function d.Set(g, keepInfo)
     d.current = g
     if not g then
       d.title:SetText("")
@@ -287,6 +312,7 @@ function UI.ModernDetail(parent)
     d.hint:Hide()
     local crafters = ns.CrafterList(g)
     d.title:SetText(g.name .. "  " .. Col("textMuted", ns.ProfDisplay(g.prof)))
+    local keptInfo = keepInfo and d.info:GetText() or nil
     if #crafters == 0 then
       d.info:SetText(L.DETAIL_NOBODY)
     else
@@ -298,6 +324,7 @@ function UI.ModernDetail(parent)
       end
       d.info:SetText(table.concat(p, "   "))
     end
+    if keptInfo and keptInfo ~= "" then d.info:SetText(keptInfo) end
     d.mail.copyFor = nil
     d.whisper.crafter = nil
     for i, b in ipairs(d.ask) do
@@ -305,11 +332,15 @@ function UI.ModernDetail(parent)
       b.crafter = c
       if c then
         local post = c.online == false and not c.isSelf
+        local okA, why = false, nil
+        if ns.Requests and not c.isSelf and not post then okA, why = ns.Requests.Reach(c) end
+        b.addon = (okA == true) or why == "limit"
         if not post and not c.isSelf and not d.whisper.crafter then d.whisper.crafter = c end
         if c.isSelf then b.SetLabel(L.ASK_SELF .. ": " .. c.name)
+        elseif b.addon then b.SetLabel(L.REQ_BTN)
         elseif post then b.SetLabel(L.ASK_POST)
         else b.SetLabel(L.ASK .. ": " .. c.name) end
-        b.SetEnabled(not c.isSelf)
+        b.SetEnabled(not c.isSelf and why ~= "limit")
         b:Show()
         if post and not d.mail.copyFor then d.mail.copyFor = c end
       else

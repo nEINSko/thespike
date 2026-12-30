@@ -4,7 +4,7 @@
 ## Notes-deDE: Gilden-Addon: Chars, Berufe und Rezepte deiner Gilde. Wer kann was herstellen?
 ## X-License: All Rights Reserved
 ## Author: Klausi Combat
-## Version: 0.14.0
+## Version: 0.15.0
 ## SavedVariables: TheSpikeDB
 ## IconTexture: Interface\AddOns\TheSpike\Media\logo-64
 ## AddonCompartmentFunc: TheSpike_OnAddonCompartmentClick
@@ -22,6 +22,7 @@ Measure.lua
 Measure091.lua
 Comm.lua
 Sync.lua
+Requests.lua
 Roster.lua
 Changelog.lua
 Patchnotes.lua
@@ -38,6 +39,7 @@ UI\ModernList.lua
 UI\ModernProfs.lua
 UI\ModernRecipes.lua
 UI\ModernPlan.lua
+UI\ModernChar.lua
 UI\ModernPatchnotes.lua
 UI\ModernWindow.lua
 UI\Window.lua

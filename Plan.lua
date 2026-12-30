@@ -486,6 +486,23 @@ local function CountOwned(id, includeBank)
   return Num(v)
 end
 
+-- v0.15.0: Zutaten, die der Anfrager für ein Rezept MITBRINGT: je Zutat min(benötigt * Menge, Taschenbestand laut
+-- GetItemCount), nur Mengen > 0, höchstens maxLines Zeilen. Rückgabe: Liste { {id, qty} } oder nil, Grund.
+function Plan.RecipeItems(rid, qty, maxLines)
+  if type(rid) ~= "number" then return nil, "keine ID" end
+  local q = math.max(1, math.min(99, math.floor(tonumber(qty) or 1)))
+  local s = Sch(rid)
+  if not s.items then return nil, s.err end
+  local out = {}
+  for _, it in ipairs(s.items) do
+    if #out >= (maxLines or 8) then break end
+    local own = CountOwned(it.id, false)
+    local have = own and math.min(math.floor(own), it.qty * q) or 0
+    if have > 0 then out[#out + 1] = { id = it.id, qty = math.min(have, 9999) } end
+  end
+  return out
+end
+
 -- ---------------------------------------------------------------- Bank (Zahlen vom letzten Öffnen)
 local function CallAny(a, b, ...)
   local fn = ns.Resolve(a)
