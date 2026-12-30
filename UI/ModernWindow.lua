@@ -28,9 +28,10 @@ local NAV = {
   { key = "chars", label = "TAB_CHARS", glyph = "users" },
   { key = "profs", label = "TAB_PROFS", glyph = "hammer" },
   { key = "recipes", label = "TAB_RECIPES", glyph = "book" },
+  { key = "plan", label = "TAB_PLAN", glyph = "plus" },
   { key = "patchnotes", label = "TAB_PATCHNOTES", glyph = "note" },
 }
-local SUBS = { profs = "MD_SUB_PROFS", recipes = "MD_SUB_RECIPES", settings = "MD_SUB_SET" }
+local SUBS = { profs = "MD_SUB_PROFS", recipes = "MD_SUB_RECIPES", plan = "MD_SUB_PLAN", settings = "MD_SUB_SET" }
 
 -- ---------------------------------------------------------------- Umgebung für übernommene Seiten
 local function LegacyEnv()
@@ -215,6 +216,7 @@ local function SelectPage(key)
     end
     ns.Patchnotes.MarkSeen()
   end
+  if key ~= "plan" and ns.Plan then pcall(ns.Plan.Close) end -- Ereignisse nur bei offener Einkaufsliste
   for _, t in ipairs(win.tabs) do t.panel:SetShown(key == t.key) end
   win.settingsPage:SetShown(key == "settings")
   SetNavState()
@@ -607,6 +609,7 @@ local function Build()
     if self.StopMovingOrSizing then self:StopMovingOrSizing() end
     W.CloseMenu()
     if self.tsConfirm then self.tsConfirm:Hide() end
+    if ns.Plan then pcall(ns.Plan.Close) end
   end))
 
   -- Seitenleiste
@@ -682,6 +685,8 @@ local function Build()
       b.dot:Hide()
       if b.key == "chars" and f.chars and f.chars.model and f.chars.mode == "dash" then
         b.count:SetText(tostring(f.chars.model.counts.online))
+      elseif b.key == "plan" and ns.Plan and ns.Plan.Count() > 0 then
+        b.count:SetText(tostring(ns.Plan.Count()))
       elseif b.key == "patchnotes" and ns.Patchnotes and ns.Patchnotes.Pending() and f.activeKey ~= "patchnotes" then
         b.dot:Show()
       end
@@ -762,6 +767,7 @@ local function Build()
     chars = function(p) f.chars = BuildGuild(p, env, f) return f.chars end,
     profs = function(p) return UI.BuildModernProfs(p) end,
     recipes = function(p) return UI.BuildModernRecipes(p) end,
+    plan = function(p) return UI.BuildModernPlan(p) end,
     patchnotes = function(p) return UI.BuildModernPatchnotes(p) end,
   }
   for _, n in ipairs(NAV) do

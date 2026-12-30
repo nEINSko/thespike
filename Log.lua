@@ -282,8 +282,14 @@ function ns.BuildReport()
     for d in pairs(ns.foreignHooks or {}) do hooks[#hooks + 1] = d end
     table.sort(hooks)
     add("Hooks auf fremde Frames/Tooltips/Chat: " .. (#hooks > 0 and table.concat(hooks, ", ") or "keine"))
+    add("Nur bei offener Einkaufsliste angemeldet: BAG_UPDATE_DELAYED, GET_ITEM_INFO_RECEIVED (Plan.lua); BANKFRAME_OPENED/CLOSED zählen die Bank nur beim Öffnen")
     add("Messmodus: " .. ((ns.Measure and ns.Measure.IsOn and ns.Measure.IsOn()) and "AN (nur diese Sitzung)" or "aus"))
     add("Fehler in Event-Handlern (nur im Log, nie im Chat): " .. S(ns.lastError and ns.lastError:find("^Fehler in ") and ns.lastError or "-"))
+  end)
+
+  section(ns.L.PLAN_SECTION, function()
+    if not ns.PlanLines then add("Modul nicht geladen.") return end
+    for _, line in ipairs(ns.PlanLines()) do add(S(line)) end
   end)
 
   section(ns.L.REAG_SECTION, function()

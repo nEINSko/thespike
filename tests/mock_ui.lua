@@ -182,7 +182,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 32, "TOC hat 32 Lua-Dateien, hat " .. #toc)
+check(#toc == 34, "TOC hat 34 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -1890,6 +1890,19 @@ do
     local ok, perr = pcall(chunk, { check = check, fresh = fresh, installBlizzFuncs = installBlizzFuncs,
       removeBlizzFuncs = removeBlizzFuncs, installXML = installXML, frameCount = function() return #allFrames end })
     check(ok, "mock_modern Lauf: " .. tostring(perr))
+  end
+end
+
+-- ================= v0.13.0: Einkaufsliste (eigene Datei) =================
+do
+  local fh = assert(io.open(ROOT .. "/tests/mock_plan.lua", "rb"))
+  local src = fh:read("a") fh:close()
+  local chunk, err = _G.load(src, "@tests/mock_plan.lua")
+  check(chunk ~= nil, "mock_plan laden: " .. tostring(err))
+  if chunk then
+    local ok, perr = pcall(chunk, { check = check, fresh = fresh, installBlizzFuncs = installBlizzFuncs,
+      removeBlizzFuncs = removeBlizzFuncs, installXML = installXML, root = ROOT })
+    check(ok, "mock_plan Lauf: " .. tostring(perr))
   end
 end
 

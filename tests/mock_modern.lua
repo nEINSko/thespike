@@ -48,7 +48,7 @@ local win = n.Modern.Peek()
 check(win and win:IsShown() and win == n.GetWindow(), "Modern-Fenster offen")
 check(n.Blizz.Peek() == nil and n.Flat.Peek() == nil, "andere Stile nicht gebaut")
 check(UISpecialFrames[1] == "TheSpikeModernFrame", "ESC schließt (UISpecialFrames)")
-check(#win.tabs == 4 and win.tabs[4].key == "patchnotes", "4 Seiten, Patchnotes zuletzt")
+check(#win.tabs == 5 and win.tabs[5].key == "patchnotes" and win.tabs[4].key == "plan", "5 Seiten, Patchnotes zuletzt")
 check(win.title._text == "Gilde", "Seitentitel Gilde: " .. tostring(win.title._text))
 check(win.syncButton ~= nil and win.settingsPage ~= nil, "Fußzeilenknopf + Einstellungsseite")
 

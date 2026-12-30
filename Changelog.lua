@@ -4,6 +4,10 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.13.0", date = "30.12.2026", items = {
+    "Neue Einkaufsliste: Rezepte mit Menge wählen, die fehlenden Zutaten sehen.",
+    "Taschen und Bank werden abgezogen, die Liste lässt sich als Text kopieren.",
+  } },
   { version = "0.12.2", date = "30.12.2026", items = {
     "Anfragen: Übernimmt dein Chat-Addon den Text nicht, gibt es das Kopierfenster.",
     "Der Text wird jetzt auf Ankunft im Chatfeld geprüft.",

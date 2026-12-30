@@ -203,3 +203,17 @@ Kein Server: The Spike tauscht Daten über Addon-Nachrichten im **Gildenkanal** 
 Daten sind reiner Text (Rezept-IDs als Delta-Liste in Basis 36), werden nie ausgeführt und feldweise geprüft. Prüfsumme, Größen- und Mengenlimits, Rate-Limit je Absender, Selbst-Echo und geheime Werte (`issecretvalue`) werden abgefangen. Versand über ChatThrottleLib, sonst eigene Queue (Burst 10, dann 1 Nachricht/s). Neuere/ältere Protokollversionen ignorieren, was sie nicht verstehen.
 
 **Nur mit echten Spielern prüfbar:** Zustellung GUILD/WHISPER in Forever, tatsächliches Throttling, Roster-Funktionen (`GetGuildRosterInfo`, `C_GuildInfo.GuildRoster`), Verhalten bei leerem `GetRealmName`.
+
+## Einkaufsliste (v0.13.0)
+
+Seite "Einkaufsliste" nur im Stil Modern (`Plan.lua` Daten/Logik, `UI/ModernPlan.lua` Oberfläche, Knopf "+ Liste" in `UI.ModernDetail`).
+
+- **Liste:** `db.plan = { {id=recipeID, name, prof, qty 1-999}, ... }`, höchstens 100 Rezepte, pro Account, additives Feld (keine DB-Migration). Beim ersten Zugriff wird die Liste repariert (Doppelte, Unsinn, Länge).
+- **Zutaten:** `C_TradeSkillUI.GetRecipeSchematic(recipeID, false).reagentSlotSchematics[i]` mit `quantityRequired` und `reagents[1].itemID` (Feldnamen aus Reagents.lua). Je Slot zählt das erste Reagens. Fehler, leer oder geheimer Wert: Rezept wird als "Zutaten nicht lesbar" markiert und nicht summiert. Ergebnis je Rezept wird gemerkt, nicht lesbare Rezepte werden beim Öffnen der Seite neu versucht.
+- **Besitz:** Taschen live per `C_Item.GetItemCount(id, false)`. Die Bank wird nie live gezählt: Beim Öffnen der Bank (`BANKFRAME_OPENED`) werden die Bankfächer einmal gelesen und als `db.bank[Char] = { at, items = {[itemID]=Anzahl} }` gespeichert (gleiche Fächer wie Measure091). Anzeige "Bank-Stand: vor X", Hinweis, dass die Zahlen veraltet sein können. Schalter "Bank zählt mit" (`db.planBank`).
+- **Fehlt** = max(0, benötigt - Taschen - Bank, wenn bekannt).
+- **Namen:** `C_Item.GetItemInfo`; fehlende per `C_Item.RequestLoadItemDataByID` (höchstens 20 je Lauf, je Item 3 Versuche im Abstand von 20 s), bis dahin "Item <ID>".
+- **Störungsfreiheit:** keine Hooks, keine Chatzeilen. `BAG_UPDATE_DELAYED` (höchstens alle 2 s) und `GET_ITEM_INFO_RECEIVED` (nur für Zutaten der Liste, höchstens 1x je Sekunde) sind nur angemeldet, solange die Einkaufsliste sichtbar ist; der kleine OnUpdate-Takt (Nachholen gestauter Ereignisse) läuft nur in dieser Zeit. Abmeldung beim Seitenwechsel und beim Schließen des Fensters.
+- **Export:** "Als Text" öffnet das Kopierfenster. Fehlende Zutaten nach Name sortiert, ohne Zeilen mit Fehlt = 0, auf rund 4000 Zeichen begrenzt.
+- **Grenzen:** keine Preise, keine Post, kein Händler-Scan, keine Gildenbank. Bank nur vom letzten Öffnen. Klassik/Blizzard-Stil haben die Seite nicht.
+- **Debug-Log:** Abschnitt "Einkaufsliste" (Rezepte, Zutaten, Namen unbekannt, Bankstand, letzter Fehler).

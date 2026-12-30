@@ -1,5 +1,9 @@
 # Patchnotes
 
+## 0.13.0 (30.12.2026)
+- Neue Einkaufsliste: Rezepte mit Menge wählen, die fehlenden Zutaten sehen.
+- Taschen und Bank werden abgezogen, die Liste lässt sich als Text kopieren.
+
 ## 0.12.2 (30.12.2026)
 - Anfragen: Übernimmt dein Chat-Addon den Text nicht, gibt es das Kopierfenster.
 - Der Text wird jetzt auf Ankunft im Chatfeld geprüft.

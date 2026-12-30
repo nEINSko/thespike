@@ -193,7 +193,7 @@ function UI.ModernDetail(parent)
   f.border = T.Border(f, "border")
   d.title = T.NewText(f, 14, "text", "LEFT")
   d.title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -10)
-  d.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -10)
+  d.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -112, -10)
   d.info = T.NewText(f, 12, "textDim", "LEFT")
   d.info:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -32)
   d.info:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -32)
@@ -201,6 +201,28 @@ function UI.ModernDetail(parent)
   d.hint:SetPoint("LEFT", f, "LEFT", 16, 0)
   d.hint:SetPoint("RIGHT", f, "RIGHT", -16, 0)
   d.hint:SetText(L.MD_RECIPES_HINT)
+
+  -- v0.13.0: Rezept auf die Einkaufsliste (Menge +1)
+  d.addList = W.Button(f, L.PLAN_ADD_BTN, 88, "default", function(self)
+    if not (d.current and ns.Plan) then return end
+    local ok, res = ns.Plan.Add(d.current, 1)
+    if not ok then ns.Notice(res == "full" and L.PLAN_FULL or L.PLAN_ADD_FAIL) return end
+    d.RefreshAdd()
+  end)
+  d.addList:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -8)
+  d.addList:Hide()
+  W.Tip(d.addList, L.PLAN_ADD_BTN, function()
+    local n = d.current and ns.Plan and ns.Plan.Qty(d.current.id) or 0
+    return n > 0 and string.format(L.PLAN_ADD_TIP_N, n) or L.PLAN_ADD_TIP
+  end)
+  function d.RefreshAdd()
+    local g = d.current
+    d.addList:SetShown(g ~= nil and ns.Plan ~= nil and type(g.id) == "number")
+    local n = g and ns.Plan and ns.Plan.Qty(g.id) or 0
+    d.addList.SetLabel(n > 0 and string.format(L.PLAN_ADD_BTN_N, n) or L.PLAN_ADD_BTN)
+    local w = ns.Modern and ns.Modern.Peek and ns.Modern.Peek()
+    if w and w.RefreshNav then w.RefreshNav() end
+  end
 
   for i = 1, 2 do
     local b = W.Button(f, "", 150, "primary", function(self)
@@ -254,6 +276,7 @@ function UI.ModernDetail(parent)
       d.mail:Hide()
       d.whisper.crafter = nil
       d.whisper:Hide()
+      d.addList:Hide()
       return
     end
     d.hint:Hide()
@@ -290,6 +313,7 @@ function UI.ModernDetail(parent)
     end
     d.RefreshMail()
     d.whisper:SetShown(d.whisper.crafter ~= nil)
+    d.RefreshAdd()
   end
   d.Set(nil)
   return d
