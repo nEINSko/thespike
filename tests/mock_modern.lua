@@ -459,6 +459,17 @@ do
   pp.recipeList.data[1].payload = pp.recipeList.data[1].payload
   pp.detail.Set(pp.recipeList.data[1].recipe)
   check(pp.detail.ask[1]:IsShown() and pp.detail.hint:IsShown() == false, "Modern-Berufe: Detail zeigt Anfrage-Knopf")
+  local realCL = nt.CrafterList
+  nt.CrafterList = function() return { { name = "Anna", online = true, skill = 50, max = 300, entry = { c = { class = "MAGE" } } } } end
+  pp.detail.Set(pp.recipeList.data[1].recipe)
+  check(pp.detail.whisper:IsShown() and pp.detail.whisper.crafter and pp.detail.whisper.text._text == "Text kopieren", "0.12.2: Modern-Berufe: Knopf 'Text kopieren' für Online-Handwerker")
+  pp.detail.whisper._scripts.OnClick(pp.detail.whisper)
+  check(nt.PeekCopyBox() and nt.PeekCopyBox():IsShown() and nt.PeekCopyBox().edit:GetText():find("^/w "), "0.12.2: Modern-Berufe: Klick zeigt Flüstertext")
+  nt.PeekCopyBox():Hide()
+  pp.detail.Set(nil)
+  check(not pp.detail.whisper:IsShown(), "0.12.2: Modern: Ruhezustand ohne Kopierknopf")
+  nt.CrafterList = realCL
+  pp.detail.Set(pp.recipeList.data[1].recipe)
   -- Icon / Buchstabe
   local rowIc = pp.side.rows[1].ic
   check(rowIc.isLetter == false or rowIc.isLetter == true, "Modern-Berufe: Icon-Platte da")

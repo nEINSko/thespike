@@ -4,6 +4,11 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.12.2", date = "30.12.2026", items = {
+    "Anfragen: Übernimmt dein Chat-Addon den Text nicht, gibt es das Kopierfenster.",
+    "Der Text wird jetzt auf Ankunft im Chatfeld geprüft.",
+    "Neuer Knopf „Text kopieren“ auch bei Handwerkern, die online sind.",
+  } },
   { version = "0.12.1", date = "30.12.2026", items = {
     "Das Fenster „Zum Kopieren“ schließt jetzt zuverlässig und zeigt den ganzen Text.",
     "Das Kopierfenster passt zum Modern-Stil.",

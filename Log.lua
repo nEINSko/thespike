@@ -270,6 +270,11 @@ function ns.BuildReport()
     add("Katalog: " .. ns.CatalogCount() .. "/" .. tostring(ns.CATALOG_MAX) .. " Rezepte (nur lokal)")
   end)
 
+  section("Anfrage", function()
+    if not ns.RequestLines then add("Modul nicht geladen.") return end
+    for _, line in ipairs(ns.RequestLines()) do add(S(line)) end
+  end)
+
   section("Einmischung", function()
     local evs = ns.EventList and ns.EventList() or {}
     add("Registrierte Events (" .. #evs .. "): " .. (#evs > 0 and table.concat(evs, ", ") or "-"))

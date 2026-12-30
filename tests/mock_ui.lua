@@ -1075,7 +1075,14 @@ do
     else C_TradeSkillUI.GetRecipeSourceText = nil end
   end
   local OPENED, SENT = {}, { n = 0 }
-  ChatFrame_OpenChat = function(t) OPENED[#OPENED + 1] = t end
+  -- 0.12.2: Blizzard-Eingabefeld nachgebildet (ChatEdit_GetActiveWindow); EDIT.accept=false simuliert ein Chat-Addon, das den Text verschluckt
+  local EDIT = { txt = "", accept = true }
+  function EDIT:GetText() if self.secret then return "GEHEIM" end return self.txt end
+  function EDIT:SetText(t) self.txt = t end
+  function EDIT:SetFocus() self.focus = true end
+  local ACTIVE = EDIT
+  ChatEdit_GetActiveWindow = function() return ACTIVE end
+  ChatFrame_OpenChat = function(t) OPENED[#OPENED + 1] = t if EDIT.accept then EDIT.txt = t end end
   SendChatMessage = function() SENT.n = SENT.n + 1 end
 
   -- C) Messung: Verteilung, nil, Quellentext vorhanden/fehlt/geheim
@@ -1249,7 +1256,7 @@ do
   rt0.edit:SetText("R13")
   rt0.ShowDetail(rt0.list.data[1].recipe)
   check(rt0.askButtons[3]._text == "Per Post anfragen" and rt0.copyButtons[3]:IsShown() and rt0.copyButtons[3]._text == "Text kopieren", "Offline-Könner: Knopf 'Per Post anfragen' + 'Text kopieren'")
-  check(rt0.askButtons[1]._text == "Anfragen: Carl" and not rt0.copyButtons[1]:IsShown(), "Online bleibt 'Anfragen: Name', kein Kopierknopf")
+  check(rt0.askButtons[1]._text == "Anfragen: Carl" and rt0.copyButtons[1]:IsShown() and rt0.copyButtons[1]._text == "Text kopieren", "Online: 'Anfragen: Name' + 'Text kopieren' (0.12.2)")
   -- Briefkasten offen: befüllt
   installMail(true) setOpen(true) n.pendingMail = nil
   check(n.RequestCrafter(cr[3], g13) == "post", "Post-Anfrage")
@@ -1326,8 +1333,68 @@ do
   ChatFrame_OpenChat = nil
   check(n.RequestCrafter(cr[1], g13) == "copy" and cb:IsShown() and cb.edit:GetText():find("^/w Carl Hallo"), "ohne ChatFrame_OpenChat: Text im Kopierfeld")
   check(SENT.n == 0, "auch im Fallback nichts gesendet")
-  ChatFrame_OpenChat = function(t) OPENED[#OPENED + 1] = t end
+  ChatFrame_OpenChat = function(t) OPENED[#OPENED + 1] = t if EDIT.accept then EDIT.txt = t end end
   check(n.RequestCrafter({ isSelf = true, name = "Tester" }, g13) == "self", "eigener Char: keine Anfrage")
+
+  -- 0.12.2: Anfrage mit Chat-Addon: Text prüfen, zweiter Versuch, Kopierfenster
+  do
+    local function box() return n.PeekCopyBox() end
+    local function reset() EDIT.txt = "" EDIT.accept = true EDIT.secret = false EDIT.focus = false ACTIVE = EDIT OPENED = {} T5 = {} if box() then box():Hide() end end
+    local s0 = n.requestStats
+    -- (a) Blizzard-Feld nimmt den Text
+    reset()
+    check(n.RequestCrafter(cr[1], g13) == "chat" and EDIT.txt:find("^/w Carl Hallo") and #T5 == 0 and not box():IsShown(), "0.12.2(a): Blizzard-Feld nimmt Text -> chat, kein Timer, kein Kopierfenster")
+    check(s0.confirmed >= 1, "0.12.2(a): Zähler bestätigt")
+    -- (b) WIM-Fall: OpenChat ok, Feld bleibt leer -> zweiter Versuch
+    reset() EDIT.accept = false
+    local r = n.RequestCrafter(cr[1], g13)
+    check(r == "pending" and #T5 == 1 and not box():IsShown(), "0.12.2(b): Text fehlt -> Nachprüfung genau einmal geplant (" .. tostring(r) .. ", Timer " .. #T5 .. ")")
+    adv(0.2)
+    check(EDIT.txt:find("^/w Carl Hallo") and EDIT.focus and not box():IsShown() and s0.second == 1 and #T5 == 0, "0.12.2(b): zweiter Versuch setzt Text + Fokus, kein Kopierfenster, kein weiterer Timer")
+    check(SENT.n == 0, "0.12.2(b): nie gesendet")
+    -- (c) kein aktives Feld -> Kopierfenster
+    reset() EDIT.accept = false ACTIVE = nil
+    r = n.RequestCrafter(cr[1], g13)
+    check(r == "pending" and #T5 == 1, "0.12.2(c): ohne Feld: Nachprüfung geplant")
+    adv(0.2)
+    check(box():IsShown() and box().edit:GetText():find("^/w Carl Hallo") and box().hint:GetText():find("Chat-Addon hat den Text nicht übernommen", 1, true) and s0.cause == "kein aktives Feld", "0.12.2(c): Kopierfenster mit richtigem Text + Hinweis")
+    check(EDIT.txt == "" and #T5 == 0, "0.12.2(c): nichts irgendwo gesetzt, kein Polling")
+    -- (d) Feld mit anderem Text / secret -> Kopierfenster, fremder Text bleibt
+    reset() EDIT.accept = false EDIT.txt = "Anderer Text"
+    n.RequestCrafter(cr[1], g13) adv(0.2)
+    check(box():IsShown() and EDIT.txt == "Anderer Text" and s0.cause == "Text fehlt", "0.12.2(d): fremder Text -> Kopierfenster, Feld unangetastet")
+    reset() EDIT.accept = false EDIT.secret = true
+    issecretvalue = function(v) return v == "GEHEIM" end
+    n.RequestCrafter(cr[1], g13) adv(0.2)
+    issecretvalue = nil
+    check(box():IsShown() and box().edit:GetText():find("^/w Carl"), "0.12.2(d): geheimer Feldtext -> Kopierfenster")
+    -- OpenChat wirft Fehler -> Kopierfenster sofort
+    reset()
+    local oldOpen = ChatFrame_OpenChat
+    ChatFrame_OpenChat = function() error("kaputt") end
+    check(n.RequestCrafter(cr[1], g13) == "copy" and box():IsShown() and s0.cause == "Fehler" and #T5 == 0, "0.12.2: OpenChat-Fehler -> copy sofort")
+    ChatFrame_OpenChat = oldOpen
+    -- Nachbildung ChatFrameUtil.GetActiveWindow
+    reset() ChatEdit_GetActiveWindow = nil ChatFrameUtil = { GetActiveWindow = function() return EDIT end }
+    check(n.RequestCrafter(cr[1], g13) == "chat", "0.12.2: ChatFrameUtil.GetActiveWindow genügt")
+    ChatFrameUtil = nil ChatEdit_GetActiveWindow = function() return ACTIVE end
+    -- Debug-Log "Anfrage": nur Zähler/feste Texte
+    C_AddOns = { IsAddOnLoaded = function(nm) return nm == "WIM" end }
+    local ll = table.concat(n.RequestLines(), "\n")
+    check(ll:find("Anfragen online: ", 1, true) and ll:find("Zweiter Versuch ok: 1", 1, true) and ll:find("WIM ja", 1, true) and ll:find("Chatter nein", 1, true) and not ll:find("Carl", 1, true), "0.12.2: Debug 'Anfrage' mit Zählern, ohne Namen")
+    C_AddOns = nil
+    reset()
+    -- (g) Knopf "Text kopieren" für Online-Handwerker (Blizzard-Stil)
+    n.SetStyle("blizzard") n.ShowWindow("recipes")
+    local rb = n.Blizz.Peek().tabs[3].ui
+    rb.edit:SetText("R13") rb.ShowDetail(rb.list.data[1].recipe)
+    check(rb.copyButtons[1]:IsShown() and rb.copyButtons[1]._text == "Text kopieren", "0.12.2(g): Online-Könner: Knopf 'Text kopieren' sichtbar")
+    rb.copyButtons[1]._scripts.OnClick(rb.copyButtons[1])
+    check(box():IsShown() and box().edit:GetText():find("^/w Carl Hallo") and SENT.n == 0, "0.12.2(g): Klick zeigt Flüstertext im Kopierfenster")
+    box():Hide()
+    rb.copyButtons[1]._scripts.OnEnter(rb.copyButtons[1])
+    reset()
+  end
 
   -- B) Lücken: 0 / 1 / mehr Könner
   C_TradeSkillUI.GetRecipeLink = function(id) return "|Hspell:" .. id .. "|h[R" .. id .. "]|h" end
@@ -1367,6 +1434,7 @@ do
   ft.edit:SetText("R13") ft.gapCheck:SetChecked(false) ft.gapCheck._scripts.OnClick(ft.gapCheck)
   ft.ShowDetail(ft.list.data[1].recipe)
   check(ft.askButtons[2]:IsShown(), "Einfach: Knöpfe belegt")
+  check(ft.copyButtons[1]:IsShown() and ft.copyButtons[1]._text == "Text kopieren", "0.12.2(f): Einfach: 'Text kopieren' bei Online-Handwerker")
   -- Sync-Protokoll unverändert, Katalog nicht im Sync
   check(not (n.Sync.DebugLines and table.concat(n.Sync.DebugLines(), "\n"):find("catalog")), "Katalog nicht im Sync")
 

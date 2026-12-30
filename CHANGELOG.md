@@ -1,5 +1,10 @@
 # Patchnotes
 
+## 0.12.2 (30.12.2026)
+- Anfragen: Übernimmt dein Chat-Addon den Text nicht, gibt es das Kopierfenster.
+- Der Text wird jetzt auf Ankunft im Chatfeld geprüft.
+- Neuer Knopf „Text kopieren“ auch bei Handwerkern, die online sind.
+
 ## 0.12.1 (30.12.2026)
 - Das Fenster „Zum Kopieren“ schließt jetzt zuverlässig und zeigt den ganzen Text.
 - Das Kopierfenster passt zum Modern-Stil.

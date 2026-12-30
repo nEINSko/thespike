@@ -537,13 +537,15 @@ function UI.AttachRecipeExtras(tab, panel, detail, place)
     cbtn:SetPoint("TOPRIGHT", detail, "TOPRIGHT", -162, -8 - (i - 1) * 21)
     cbtn:SetText(L.COPY_TEXT_BTN)
     cbtn:SetScript("OnClick", UI.Guard(function(self)
-      if self.crafter and tab.current then ns.ShowMailText(self.crafter, tab.current) end
+      if not (self.crafter and tab.current) then return end
+      if self.crafter.online == false then ns.ShowMailText(self.crafter, tab.current)
+      else ns.ShowWhisperText(self.crafter, tab.current) end
     end))
     cbtn:SetScript("OnEnter", function(self)
       if GameTooltip then
         pcall(function()
           GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-          GameTooltip:SetText(L.COPY_TEXT_TIP, 1, 1, 1, 1, true)
+          GameTooltip:SetText((self.crafter and self.crafter.online == false) and L.COPY_TEXT_TIP or L.COPY_WHISPER_TIP, 1, 1, 1, 1, true)
           GameTooltip:Show()
         end)
       end
@@ -639,7 +641,7 @@ function UI.SetAskButtons(tab, g, crafters)
       b.offlineName = post and c.name or nil
       if b.SetEnabled then b:SetEnabled(not c.isSelf) end
       b:Show()
-      if cbtn then if post then cbtn:Show() else cbtn:Hide() end end
+      if cbtn then if post or not c.isSelf then cbtn:Show() else cbtn:Hide() end end
     else
       b:Hide()
       if cbtn then cbtn:Hide() end

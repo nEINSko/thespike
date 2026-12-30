@@ -232,7 +232,8 @@ function ns.WhisperText(name, g)
   return string.format(L.WHISPER_TEXT, name, label)
 end
 
--- Anfrage vorbereiten, NIE senden. Rückgabe: "chat" (Eingabefeld vorbefüllt), "copy" (Text in Kopierfeld),
+-- Anfrage vorbereiten, NIE senden. Rückgabe: "chat" (Eingabefeld vorbefüllt, bestätigt), "copy" (Text in Kopierfeld),
+-- "pending" (v0.12.2: Nachprüfung im Folgeframe läuft; bei Fehlschlag erscheint das Kopierfenster),
 -- "offline" (Char ist offline: Hinweis + Name im Kopierfeld), "self" (eigener Char).
 function ns.RequestCrafter(c, g)
   local L = ns.L
@@ -241,14 +242,97 @@ function ns.RequestCrafter(c, g)
     -- v0.5.4: offline -> Brief statt Flüstern. Rückgabe: "post", Status (filled/copy/pending/error)
     return "post", ns.RequestMail(c, g)
   end
-  local text = ns.WhisperText(c.name, g)
-  local open = ns.Resolve("ChatFrame_OpenChat")
-  if type(open) == "function" then
-    local ok = pcall(open, "/w " .. c.name .. " " .. text)
-    if ok then return "chat" end
+  local full = "/w " .. c.name .. " " .. ns.WhisperText(c.name, g)
+  local st = ns.requestStats
+  st.online = st.online + 1
+  local function toCopy(cause)
+    st.copy = st.copy + 1
+    st.cause = cause
+    if ns.ShowCopyBox then ns.ShowCopyBox(full, L.COPY_CHATADDON_HINT) end
+    return "copy"
   end
-  if ns.ShowCopyBox then ns.ShowCopyBox("/w " .. c.name .. " " .. text, L.COPY_TEXT_HINT) end
-  return "copy"
+  local open = ns.Resolve("ChatFrame_OpenChat") or ns.Resolve("ChatFrameUtil.OpenChat")
+  if type(open) ~= "function" then return toCopy("Fehler") end
+  if not pcall(open, full) then return toCopy("Fehler") end
+  -- Ein Chat-Addon kann das Öffnen abfangen: pcall sagt dann "ok", der Text fehlt aber. Darum im Folgeframe prüfen.
+  -- Prüfung: "chat" (bestätigt), "copy" (Kopierfenster gezeigt)
+  local function check(second)
+    local edit, hasFn = ns.ActiveChatEdit()
+    st.apiPresent = hasFn
+    if not edit then return toCopy("kein aktives Feld") end
+    local state = ns.ChatEditHas(edit, c.name, g.name)
+    if state == "yes" then
+      if second then st.second = st.second + 1 else st.confirmed = st.confirmed + 1 end
+      return "chat"
+    end
+    -- Zweiter Versuch (offizieller Weg): nur in ein leeres Blizzard-Feld, nie fremden Text überschreiben.
+    if state == "empty" and not second and pcall(edit.SetText, edit, full) then
+      if edit.SetFocus then pcall(edit.SetFocus, edit) end
+      return check(true)
+    end
+    return toCopy("Text fehlt")
+  end
+  -- Gleich bestätigt (kein Chat-Addon im Weg): fertig, kein Timer.
+  local edit0 = ns.ActiveChatEdit()
+  if edit0 and ns.ChatEditHas(edit0, c.name, g.name) == "yes" then
+    st.confirmed = st.confirmed + 1
+    return "chat"
+  end
+  local after = type(C_Timer) == "table" and C_Timer.After
+  if type(after) ~= "function" then return check(false) end
+  -- Genau eine Nachprüfung im Folgeframe, kein Dauer-Polling. Rückgabe "pending": Ergebnis folgt (Kopierfenster bei Fehlschlag).
+  after(0.1, function() local ok, err = pcall(check, false) if not ok then pcall(toCopy, "Fehler") end end)
+  return "pending"
+end
+
+-- Zähler für den Debug-Abschnitt "Anfrage" (nur Zahlen, keine Namen)
+ns.requestStats = { online = 0, confirmed = 0, second = 0, copy = 0, cause = nil, apiPresent = nil }
+
+-- Aktives Blizzard-Eingabefeld (nur offizielle Blizzard-Funktionen). Rückgabe: editBox|nil, apiVorhanden
+function ns.ActiveChatEdit()
+  local fn = ns.Resolve("ChatEdit_GetActiveWindow") or ns.Resolve("ChatFrameUtil.GetActiveWindow")
+  if type(fn) ~= "function" then return nil, false end
+  local ok, e = pcall(fn)
+  if ok and type(e) == "table" and type(e.GetText) == "function" then return e, true end
+  return nil, true
+end
+
+-- "yes" (Name + Rezept im Text), "empty" (leerer Text), "other" (anderer/geheimer/ungültiger Text)
+function ns.ChatEditHas(edit, name, recipe)
+  local ok, s = pcall(edit.GetText, edit)
+  if not ok or type(s) ~= "string" or (issecretvalue and issecretvalue(s)) then return "other" end
+  if s == "" then return "empty" end
+  if type(name) == "string" and s:find(name, 1, true) and type(recipe) == "string" and s:find(recipe, 1, true) then return "yes", s end
+  return "other"
+end
+
+-- Nur den Flüstertext im Kopierfenster zeigen (Knopf "Text kopieren" bei Online-Handwerkern)
+function ns.ShowWhisperText(c, g)
+  if c.isSelf then return false end
+  local full = "/w " .. c.name .. " " .. ns.WhisperText(c.name, g)
+  if ns.ShowCopyBox then return ns.ShowCopyBox(full, ns.L.COPY_TEXT_HINT) end
+  return false
+end
+
+function ns.RequestLines()
+  local st = ns.requestStats
+  local function YN(v) return v == nil and "unbekannt" or (v and "ja" or "nein") end
+  local out = {
+    "Anfragen online: " .. st.online .. " | Text bestätigt (Blizzard-Feld): " .. st.confirmed
+      .. " | Zweiter Versuch ok: " .. st.second .. " | Kopierfenster (Fallback): " .. st.copy,
+    "Letzte Ursache: " .. (st.cause or "-")
+      .. " | ChatEdit_GetActiveWindow/ChatFrameUtil.GetActiveWindow vorhanden: "
+      .. YN(ns.Resolve("ChatEdit_GetActiveWindow") ~= nil or ns.Resolve("ChatFrameUtil.GetActiveWindow") ~= nil),
+  }
+  local isLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+  local parts = {}
+  for _, nm in ipairs({ "WIM", "Prat-3.0", "Chatter", "ElvUI", "Glass" }) do
+    local v
+    if isLoaded then local ok, r = pcall(isLoaded, nm) if ok then v = (r and true or false) end end
+    parts[#parts + 1] = nm .. " " .. YN(v)
+  end
+  out[#out + 1] = "Bekannte Chat-Addons geladen: " .. table.concat(parts, ", ")
+  return out
 end
 
 -- ---------------------------------------------------------------- Post (v0.5.4)

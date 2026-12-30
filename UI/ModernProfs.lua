@@ -216,6 +216,13 @@ function UI.ModernDetail(parent)
   end)
   d.mail:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16 + 2 * 158, 8)
   d.mail:Hide()
+  -- v0.12.2: "Text kopieren" für Online-Handwerker (Weg für Nutzer mit Chat-Addons), rechts unten
+  d.whisper = W.Button(f, L.COPY_TEXT_BTN, 128, "default", function(self)
+    if self.crafter and d.current then ns.ShowWhisperText(self.crafter, d.current) end
+  end)
+  d.whisper:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 8)
+  d.whisper:Hide()
+  W.Tip(d.whisper, nil, L.COPY_WHISPER_TIP)
 
   function d.RefreshMail()
     local pending = ns.PendingMail and ns.PendingMail()
@@ -245,6 +252,8 @@ function UI.ModernDetail(parent)
       for _, b in ipairs(d.ask) do b.crafter = nil b:Hide() end
       d.mail.copyFor = nil
       d.mail:Hide()
+      d.whisper.crafter = nil
+      d.whisper:Hide()
       return
     end
     d.hint:Hide()
@@ -262,11 +271,13 @@ function UI.ModernDetail(parent)
       d.info:SetText(table.concat(p, "   "))
     end
     d.mail.copyFor = nil
+    d.whisper.crafter = nil
     for i, b in ipairs(d.ask) do
       local c = crafters[i]
       b.crafter = c
       if c then
         local post = c.online == false and not c.isSelf
+        if not post and not c.isSelf and not d.whisper.crafter then d.whisper.crafter = c end
         if c.isSelf then b.SetLabel(L.ASK_SELF .. ": " .. c.name)
         elseif post then b.SetLabel(L.ASK_POST)
         else b.SetLabel(L.ASK .. ": " .. c.name) end
@@ -278,6 +289,7 @@ function UI.ModernDetail(parent)
       end
     end
     d.RefreshMail()
+    d.whisper:SetShown(d.whisper.crafter ~= nil)
   end
   d.Set(nil)
   return d
