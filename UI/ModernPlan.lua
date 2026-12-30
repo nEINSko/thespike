@@ -115,8 +115,156 @@ function UI.BuildModernPlan(p)
     return d
   end
 
+  -- ------------------------------------------------------------ Import-Fenster (0.16.0): Scrim + Box wie Prompt, mehrzeiliges Feld
+  -- Der Text wird nur geparst (PlanShare.Check), nie ausgeführt, nie gesendet.
+  local Share = ns.PlanShare
+  local IMP_W, IMP_H = 560, 380
+  function tab.ImportDialog()
+    local host = Host()
+    local d = host.tsPlanImport
+    if not d then
+      d = CreateFrame("Button", nil, host)
+      d:SetAllPoints(host)
+      if d.SetFrameStrata then d:SetFrameStrata("FULLSCREEN_DIALOG") end
+      d.scrim = d:CreateTexture(nil, "BACKGROUND")
+      d.scrim:SetAllPoints(d)
+      T.Fill(d.scrim, "scrim")
+      d:SetScript("OnClick", function() end)
+      d.box = CreateFrame("Frame", nil, d)
+      d.box:SetSize(IMP_W, IMP_H)
+      d.box:SetPoint("CENTER", d, "CENTER", 0, 0)
+      d.box.bg = d.box:CreateTexture(nil, "BACKGROUND")
+      d.box.bg:SetAllPoints(d.box)
+      T.Fill(d.box.bg, "header")
+      d.box.border = T.Border(d.box, "border")
+      d.title = T.NewText(d.box, 15, "text", "LEFT")
+      d.title:SetPoint("TOPLEFT", d.box, "TOPLEFT", 16, -16)
+      d.title:SetWidth(IMP_W - 32)
+      d.text = T.NewText(d.box, 12, "textDim", "LEFT")
+      d.text:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -6)
+      d.text:SetWidth(IMP_W - 32)
+      if d.text.SetWordWrap then d.text:SetWordWrap(true) end
+      d.field = CreateFrame("Frame", nil, d.box)
+      d.field:SetSize(IMP_W - 32, 96)
+      d.field:SetPoint("TOPLEFT", d.box, "TOPLEFT", 16, -70)
+      d.field.bg = d.field:CreateTexture(nil, "BACKGROUND")
+      d.field.bg:SetAllPoints(d.field)
+      T.Fill(d.field.bg, "bg")
+      d.field.border = T.Border(d.field, "accentLine")
+      local sc = CreateFrame("ScrollFrame", nil, d.field)
+      sc:SetPoint("TOPLEFT", d.field, "TOPLEFT", 6, -6)
+      sc:SetSize(IMP_W - 32 - 12, 84)
+      if sc.EnableMouseWheel then sc:EnableMouseWheel(true) end
+      local ok, edit = pcall(CreateFrame, "EditBox", nil, sc)
+      if not ok or not edit then edit = CreateFrame("Frame", nil, sc) end
+      if edit.SetMultiLine then edit:SetMultiLine(true) end
+      if edit.SetAutoFocus then edit:SetAutoFocus(false) end
+      if edit.SetMaxLetters then edit:SetMaxLetters(8000) end
+      if edit.SetFont then pcall(edit.SetFont, edit, STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 12, "") end
+      if edit.SetTextColor then T.Ink(edit, "text") end
+      if edit.SetTextInsets then edit:SetTextInsets(2, 2, 2, 2) end
+      edit:SetWidth(IMP_W - 32 - 12)
+      edit:SetHeight(84)
+      sc:SetScrollChild(edit)
+      d.scroll, d.edit = sc, edit
+      sc:SetScript("OnMouseWheel", Guard(function(self, delta)
+        local cur = tonumber(self:GetVerticalScroll()) or 0
+        local v = math.max(0, cur - (delta or 0) * 24)
+        if self.SetVerticalScroll then self:SetVerticalScroll(v) end
+      end))
+      -- Klick ins Feld setzt den Fokus (die Fläche reicht über den ganzen Kasten)
+      d.field:EnableMouse(true)
+      d.field:SetScript("OnMouseDown", Guard(function() if edit.SetFocus then edit:SetFocus() end end))
+      edit:SetScript("OnCursorChanged", function(_, _, cy, _, ch)
+        pcall(function()
+          cy, ch = -(tonumber(cy) or 0), tonumber(ch) or 14
+          local top = tonumber(sc:GetVerticalScroll()) or 0
+          if cy < top then sc:SetVerticalScroll(cy)
+          elseif cy + ch > top + 84 then sc:SetVerticalScroll(cy + ch - 84) end
+        end)
+      end)
+      d.pv = T.NewText(d.box, 12, "text", "LEFT")
+      d.pv:SetPoint("TOPLEFT", d.field, "BOTTOMLEFT", 0, -10)
+      d.pv:SetWidth(IMP_W - 32)
+      if d.pv.SetWordWrap then d.pv:SetWordWrap(true) end
+      if d.pv.SetJustifyV then d.pv:SetJustifyV("TOP") end
+      d.err = T.NewText(d.box, 12, "danger", "LEFT")
+      d.err:SetPoint("BOTTOMLEFT", d.box, "BOTTOMLEFT", 16, 58)
+      d.err:SetWidth(IMP_W - 32)
+      if d.err.SetWordWrap then d.err:SetWordWrap(true) end
+      d.cancel = W.Button(d.box, "", 100, "ghost", function() d:Hide() end)
+      d.cancel:SetPoint("BOTTOMRIGHT", d.box, "BOTTOMRIGHT", -16, 16)
+      d.save = W.Button(d.box, "", 190, "primary", function()
+        local pv = d.preview
+        if not pv then return end
+        local ok2, id, nm = Share.Save(pv)
+        if not ok2 then
+          d.err:SetText(Share.ErrorText(id == "limit" and "LIMIT" or "SAVE"))
+          return
+        end
+        d:Hide()
+        tab.offset = 0
+        tab.Redraw() NavRefresh()
+        tab.note:SetText(string.format(L.SHARE_DONE, nm or "", #pv.items))
+      end)
+      d.save:SetPoint("RIGHT", d.cancel, "LEFT", -8, 0)
+      d.check = W.Button(d.box, "", 90, "default", function() tab.ImportCheck() end)
+      d.check:SetPoint("BOTTOMLEFT", d.box, "BOTTOMLEFT", 16, 16)
+      edit:SetScript("OnEscapePressed", Guard(function() d:Hide() end))
+      edit:SetScript("OnTextChanged", function()
+        -- geänderter Text: alte Vorschau und Speichern ungültig
+        pcall(function()
+          d.preview = nil
+          d.pv:SetText("") d.err:SetText("")
+          d.save.SetEnabled(false)
+        end)
+      end)
+      d:SetScript("OnHide", function() if edit.ClearFocus then pcall(edit.ClearFocus, edit) end end)
+      host.tsPlanImport = d
+    end
+    d.title:SetText(L.SHARE_IMP_TITLE)
+    d.text:SetText(L.SHARE_IMP_ASK)
+    d.check.SetLabel(L.SHARE_CHECK)
+    d.save.SetLabel(L.SHARE_SAVE_NEW)
+    d.cancel.SetLabel(L.MD_CANCEL)
+    d.preview = nil
+    d.edit:SetText("")
+    d.pv:SetText("") d.err:SetText("")
+    d.save.SetEnabled(false)
+    d:Show()
+    if d.edit.SetFocus then pcall(d.edit.SetFocus, d.edit) end
+    tab.importFrame = d
+    return d
+  end
+
+  function tab.ImportCheck()
+    local d = tab.importFrame
+    if not d then return end
+    local ok, res = Share.Check(d.edit:GetText() or "")
+    d.preview = nil
+    if not ok then
+      d.pv:SetText("")
+      d.err:SetText(Share.ErrorText(res))
+      d.save.SetEnabled(false)
+      return
+    end
+    local lines = {}
+    lines[1] = res.unknown > 0 and string.format(L.SHARE_PV_HEAD, res.name, res.count, res.unknown)
+      or string.format(L.SHARE_PV_HEAD_OK, res.name, res.count)
+    for i, e in ipairs(res.first) do
+      local it = res.items[i]
+      lines[i + 1] = "  " .. string.format(L.SHARE_PV_ITEM, it.qty, e.name) .. (e.known and "" or Col("warning", L.SHARE_PV_UNKNOWN))
+    end
+    if res.count > #res.first then lines[#lines + 1] = "  " .. string.format(L.SHARE_PV_MORE, res.count - #res.first) end
+    if res.unknown > 0 then lines[#lines + 1] = Col("textDim", L.SHARE_PV_NOTE) end
+    d.pv:SetText(table.concat(lines, "\n"))
+    d.err:SetText("")
+    d.preview = res
+    d.save.SetEnabled(true)
+  end
+
   -- Auswahl der aktiven Liste (Popup-Menü aus Widgets.lua)
-  tab.pick = W.Button(lbar, "", 210, "default", function(self)
+  tab.pick = W.Button(lbar, "", 150, "default", function(self)
     tab.DropFocus()
     local items = {}
     for _, e in ipairs(Plan.Lists()) do items[#items + 1] = { key = e.id, label = e.name .. "  (" .. e.count .. ")" } end
@@ -128,12 +276,12 @@ function UI.BuildModernPlan(p)
   tab.pick.text:Hide()
   tab.pick.label = T.NewText(tab.pick, 13, "text", "LEFT")
   tab.pick.label:SetPoint("LEFT", tab.pick, "LEFT", 10, 0)
-  tab.pick.label:SetWidth(166)
+  tab.pick.label:SetWidth(110)
   tab.pick.chev = T.Glyph(tab.pick, "chevron-down", 14, "textDim")
   tab.pick.chev:SetPoint("RIGHT", tab.pick, "RIGHT", -8, 0)
   W.Tip(tab.pick, nil, L.PLAN_PICK_TIP)
 
-  tab.bNew = W.Button(lbar, L.PLAN_NEW, 64, "default", function()
+  tab.bNew = W.Button(lbar, L.PLAN_NEW, 52, "default", function()
     tab.DropFocus()
     if Plan.ListCount() >= Plan.MAX_LISTS then tab.note:SetText(L.PLAN_LISTS_FULL) return end
     tab.Prompt(L.PLAN_NEW_TITLE, L.PLAN_NAME_ASK, "", L.PLAN_CREATE, function(name)
@@ -143,7 +291,7 @@ function UI.BuildModernPlan(p)
     end)
   end)
   tab.bNew:SetPoint("LEFT", tab.pick, "RIGHT", 8, 0)
-  tab.bRen = W.Button(lbar, L.PLAN_RENAME, 100, "default", function()
+  tab.bRen = W.Button(lbar, L.PLAN_RENAME, 92, "default", function()
     tab.DropFocus()
     tab.Prompt(L.PLAN_REN_TITLE, L.PLAN_NAME_ASK, Plan.ActiveName(), L.PLAN_SAVE, function(name)
       local ok = Plan.Rename(name)
@@ -152,7 +300,7 @@ function UI.BuildModernPlan(p)
     end)
   end)
   tab.bRen:SetPoint("LEFT", tab.bNew, "RIGHT", 6, 0)
-  tab.bDup = W.Button(lbar, L.PLAN_DUP, 104, "default", function()
+  tab.bDup = W.Button(lbar, L.PLAN_DUP, 98, "default", function()
     tab.DropFocus()
     local ok, why = Plan.Duplicate()
     tab.offset = 0 tab.Redraw() NavRefresh()
@@ -160,7 +308,7 @@ function UI.BuildModernPlan(p)
   end)
   tab.bDup:SetPoint("LEFT", tab.bRen, "RIGHT", 6, 0)
   W.Tip(tab.bDup, nil, L.PLAN_DUP_TIP)
-  tab.bDel = W.Button(lbar, L.PLAN_DEL, 80, "default", function()
+  tab.bDel = W.Button(lbar, L.PLAN_DEL, 68, "default", function()
     tab.DropFocus()
     if Plan.ListCount() <= 1 then tab.note:SetText(L.PLAN_DEL_LAST) return end
     W.Confirm(Host(), L.PLAN_DEL_TITLE, string.format(L.PLAN_DEL_ASK, Plan.ActiveName(), Plan.Count()), L.PLAN_DEL, L.MD_CANCEL, function()
@@ -170,11 +318,33 @@ function UI.BuildModernPlan(p)
   end)
   tab.bDel:SetPoint("LEFT", tab.bDup, "RIGHT", 6, 0)
 
+  -- 0.16.0: Teilen (Code anzeigen) und Importieren (Code einfügen). Beides nur lokal, nichts wird gesendet.
+  tab.bShare = W.Button(lbar, L.SHARE_BTN, 66, "default", function()
+    tab.DropFocus()
+    local ok, code, info = pcall(Share.Export)
+    if not ok then code, info = nil, "error" end
+    if not code then
+      tab.note:SetText(info == "empty" and L.SHARE_EMPTY or L.SHARE_FAIL)
+      return
+    end
+    ns.ShowCopyBox(code, string.format(L.SHARE_COPY_HINT, info.len, info.count))
+  end)
+  tab.bShare:SetPoint("LEFT", tab.bDel, "RIGHT", 6, 0)
+  W.Tip(tab.bShare, nil, L.SHARE_TIP)
+  tab.bImp = W.Button(lbar, L.SHARE_IMPORT, 96, "default", function()
+    tab.DropFocus()
+    if Plan.ListCount() >= Plan.MAX_LISTS then tab.note:SetText(L.SHARE_ERR_LIMIT) return end
+    tab.ImportDialog()
+  end)
+  tab.bImp:SetPoint("LEFT", tab.bShare, "RIGHT", 6, 0)
+  W.Tip(tab.bImp, nil, L.SHARE_IMPORT_TIP)
+
   function tab.RenderLists()
     tab.pick.label:SetText(Plan.ActiveName())
     tab.bDel.SetEnabled(Plan.ListCount() > 1)
     tab.bNew.SetEnabled(Plan.ListCount() < Plan.MAX_LISTS)
     tab.bDup.SetEnabled(Plan.ListCount() < Plan.MAX_LISTS)
+    tab.bShare.SetEnabled(Plan.Count() > 0)
   end
 
   -- ------------------------------------------------------------ linke Spalte
@@ -531,9 +701,10 @@ function UI.BuildModernPlan(p)
   function tab.Leave()
     pcall(tab.DropFocus) pcall(Plan.Close) pcall(W.CloseMenu)
     if tab.promptFrame then pcall(tab.promptFrame.Hide, tab.promptFrame) end
+    if tab.importFrame then pcall(tab.importFrame.Hide, tab.importFrame) end
   end
 
-  p:SetScript("OnHide", function() pcall(tab.DropFocus) pcall(Plan.Close) pcall(W.CloseMenu) if tab.promptFrame then pcall(tab.promptFrame.Hide, tab.promptFrame) end end)
+  p:SetScript("OnHide", function() pcall(tab.DropFocus) pcall(Plan.Close) pcall(W.CloseMenu) if tab.promptFrame then pcall(tab.promptFrame.Hide, tab.promptFrame) end if tab.importFrame then pcall(tab.importFrame.Hide, tab.importFrame) end end)
 
   function tab.Layout()
     tab.items.Layout()

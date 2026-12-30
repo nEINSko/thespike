@@ -627,6 +627,8 @@ local function Build()
     if self.StopMovingOrSizing then self:StopMovingOrSizing() end
     W.CloseMenu()
     if self.tsConfirm then self.tsConfirm:Hide() end
+    if self.tsPlanPrompt then self.tsPlanPrompt:Hide() end
+    if self.tsPlanImport then self.tsPlanImport:Hide() end
     if ns.Plan then pcall(ns.Plan.Close) end
   end))
 

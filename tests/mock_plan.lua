@@ -805,5 +805,213 @@ do
   end
 end
 
+-- ================= v0.16.0: Listen teilen per Code =================
+do
+  local function mk()
+    local x = fresh(true)
+    x.Settings().style = "modern"
+    x.DB().quiet = true
+    x.GetChar(true).recipes = { Schneiderei = { [10] = "Leinenband", [11] = "Wollstoff" } }
+    x.GetChar(true).professions = { { name = "Schneiderei", skill = 5, max = 75, icon = 1 } }
+    return x
+  end
+  local function chk(x, code) return x.PlanShare.Check(code) end
+  local function errOf(x, code) local ok, e = x.PlanShare.Check(code) return (not ok) and e or nil end
+  local function items(count, named)
+    local t = {}
+    for i = 1, count do t[i] = { id = 1000 + i * 37, qty = (i % 7) + 1, name = named and ("Rezeptname Nummer " .. i) or nil } end
+    return t
+  end
+
+  -- Round-Trip über die echte Liste
+  local x = mk()
+  local S = x.PlanShare
+  local code, info = S.Export()
+  check(code == nil and info == "empty", "Teilen: leere Liste -> Hinweis statt Code")
+  x.Plan.Add({ id = 10, name = "Leinenband", prof = "Schneiderei" }, 3)
+  x.Plan.Add({ id = 11, name = "Wollstoff", prof = "Schneiderei" }, 1)
+  x.Plan.Add({ id = 777, name = "Fremdes Rezept", prof = "Alchemie" }, 5)
+  x.Plan.Rename("Meine Nähliste")
+  code, info = S.Export()
+  check(type(code) == "string" and code:match("^TSL1:[A-Za-z0-9_%-]+:[A-Za-z0-9_%-]+$"), "Teilen: Code hat Form TSL1:<Daten>:<Prüfsumme> und nur erlaubte Zeichen")
+  check(not code:find("|", 1, true) and not code:find("%s"), "Teilen: kein | und kein Leerraum im Code")
+  check(info.len == #code and info.count == 3, "Teilen: Info Länge/Anzahl stimmt")
+  local ok, pv = chk(x, code)
+  check(ok and pv.name == "Meine Nähliste" and pv.count == 3 and pv.unknown == 1, "Round-Trip: Name, Anzahl, 1 unbekanntes Rezept")
+  check(pv.items[1].id == 10 and pv.items[1].qty == 3 and pv.items[1].known and pv.items[1].name == "Leinenband", "Round-Trip: Rezept 1 (bekannt)")
+  check(pv.items[3].id == 777 and pv.items[3].qty == 5 and not pv.items[3].known and pv.items[3].name == "Fremdes Rezept", "Round-Trip: unbekannte ID behält gekürzten Namen")
+  check(#pv.first == 3, "Vorschau: erste Rezepte")
+  local before = x.Plan.ListCount()
+  local sok, id, nm = S.Save(pv)
+  check(sok and x.Plan.ListCount() == before + 1 and nm == "Meine Nähliste (2)", "Import: neue Liste, Namensgleichheit -> (2): " .. tostring(nm))
+  check(x.Plan.ActiveId() == id and x.Plan.Qty(10) == 3 and x.Plan.Qty(11) == 1 and x.Plan.Qty(777) == 5 and x.Plan.Count() == 3, "Import: neue Liste aktiv, gleiche Mengen")
+  local l1 = x.Plan.Lists()[1]
+  x.Plan.SetActive(l1.id)
+  check(x.Plan.Count() == 3 and x.Plan.ActiveName() == "Meine Nähliste", "Import: bestehende Liste unverändert")
+  -- unbekannte ID in der Berechnung: kein Fehler
+  x.Plan.SetActive(id)
+  check(pcall(x.Plan.Compute, true), "Import: Berechnung mit unbekannter Rezept-ID wirft nicht")
+
+  -- Längen für 5/20/40 Rezepte (mit Namen, ID ~ 4-5-stellig)
+  local lens = {}
+  for _, c in ipairs({ 5, 20, 40 }) do
+    local cd, inf = S.Encode("Eine Liste mit Namen", items(c, true))
+    lens[#lens + 1] = c .. "=" .. #cd .. "(" .. inf.named .. " Namen)"
+    check(cd and #cd <= 700, "Länge: " .. c .. " Rezepte <= 700 Zeichen (" .. #cd .. ")")
+    local o, p = chk(x, cd)
+    check(o and p.count == c and p.items[c].id == 1000 + c * 37 and p.items[c].qty == (c % 7) + 1, "Round-Trip: " .. c .. " Rezepte")
+  end
+  print("CODELAENGEN (mit Namen): " .. table.concat(lens, ", "))
+  local l40n = S.Encode("L", items(40, false))
+  print("CODELAENGE 40 ohne Namen: " .. #l40n)
+
+  -- Prüfsumme / abgeschnitten / Präfix / Version / Zeichen
+  local good = S.Encode("Test", items(3, true))
+  local bad = good:sub(1, -2) .. (good:sub(-1) == "A" and "B" or "A")
+  check(errOf(x, bad) == "CRC", "Fehler: falsche Prüfsumme")
+  local mid = good:gsub("^(TSL1:.)(.)", function(a, b) return a .. (b == "A" and "B" or "A") end)
+  check(errOf(x, mid) == "CRC" or errOf(x, mid) == "DATA", "Fehler: verändertes Zeichen in den Daten")
+  check(errOf(x, good:sub(1, #good - 10)) ~= nil, "Fehler: abgeschnittener Code")
+  check(errOf(x, good:sub(1, 20)) ~= nil and errOf(x, "TSL1:") ~= nil and errOf(x, "TSL1:abc") ~= nil, "Fehler: stark abgeschnitten")
+  check(errOf(x, (good:gsub("^TSL1", "XYZ1"))) == "PREFIX", "Fehler: falsches Präfix")
+  check(errOf(x, (good:gsub("^TSL1", "TSL2"))) == "VERSION", "Fehler: unbekannte Version")
+  check(errOf(x, good .. "!") == "CHARS" and errOf(x, "TSL1:ä:b") == "CHARS" and errOf(x, good:gsub(":", "|")) == "CHARS", "Fehler: Zeichen außerhalb des Alphabets")
+  check(errOf(x, "") == "EMPTY" and errOf(x, "   \n ") == "EMPTY" and errOf(x, nil) == "EMPTY", "Fehler: leer")
+  check(errOf(x, string.rep("A", 4001)) == "LEN" and errOf(x, string.rep("A", 4000)) ~= "LEN", "Länge: 4001 abgelehnt, 4000 wird noch inhaltlich geprüft")
+
+  -- Leerzeichen / Zeilenumbrüche / Discord-Zeichen werden toleriert
+  local cut = good:sub(1, 12) .. "\n  " .. good:sub(13, 25) .. "\r\n\t" .. good:sub(26)
+  check(chk(x, cut), "Toleranz: Zeilenumbrüche/Leerzeichen im Code")
+  check(chk(x, "  " .. good .. " \n"), "Toleranz: Leerraum außen")
+  check(chk(x, "`" .. good .. "`"), "Toleranz: Discord-Code-Zeichen")
+
+  -- Nutzdaten-Fehler mit gültiger Prüfsumme
+  local function id3(i) return string.char(math.floor(i / 65536), math.floor(i / 256) % 256, i % 256) end
+  local function q2(q, named) local f = q + (named and 32768 or 0) return string.char(math.floor(f / 256), f % 256) end
+  local function pay(name, recs) return string.char(#name) .. name .. string.char(#recs) .. table.concat(recs) end
+  check(chk(x, S.Seal(pay("X", { id3(5) .. q2(1) }))), "Syntheseprobe: gültige Nutzdaten werden akzeptiert")
+  check(errOf(x, S.Seal(pay("X", { id3(5) .. q2(0) }))) == "VALUES", "Menge 0 abgelehnt")
+  check(errOf(x, S.Seal(pay("X", { id3(5) .. q2(1000) }))) == "VALUES", "Menge 1000 abgelehnt")
+  check(errOf(x, S.Seal(pay("X", { id3(0) .. q2(1) }))) == "VALUES", "Rezept-ID 0 abgelehnt")
+  check(errOf(x, S.Seal(pay("X", { id3(10000000) .. q2(1) }))) == "VALUES", "Rezept-ID 10000000 abgelehnt (3 Byte reichen bis 16777215)")
+  check(chk(x, S.Seal(pay("X", { id3(9999999) .. q2(999) }))), "Rezept-ID 9999999 / Menge 999 gültig")
+  local recs41 = {} for i = 1, 41 do recs41[i] = id3(i) .. q2(1) end
+  check(errOf(x, S.Seal(pay("X", recs41))) == "TOOMANY", "41 Rezepte abgelehnt")
+  local recs40 = {} for i = 1, 40 do recs40[i] = id3(i) .. q2(1) end
+  check(chk(x, S.Seal(pay("X", recs40))), "40 Rezepte gültig")
+  check(errOf(x, S.Seal(pay("X", {}))) == "NORECIPES", "0 Rezepte abgelehnt")
+  check(errOf(x, S.Seal(pay("X", { id3(5) .. q2(1) }) .. "x")) == "DATA", "Reste hinter den Daten abgelehnt")
+  check(errOf(x, S.Seal(string.char(200) .. "kurz")) == "DATA" and errOf(x, S.Seal("")) == "FORMAT", "Nutzdaten kürzer als angegeben abgelehnt (leer -> FORMAT)")
+  check(errOf(x, S.Seal(pay("X", { id3(5) .. q2(1, true) .. string.char(40) .. "kurz" }))) == "DATA", "Namenslänge über Ende abgelehnt")
+  -- doppelte IDs werden zusammengefasst
+  local o2, p2 = chk(x, S.Seal(pay("D", { id3(5) .. q2(3), id3(6) .. q2(1), id3(5) .. q2(4) })))
+  check(o2 and p2.count == 2 and p2.items[1].id == 5 and p2.items[1].qty == 7, "Doppelte IDs: Mengen addiert, 2 Einträge")
+  local o3, p3 = chk(x, S.Seal(pay("D", { id3(5) .. q2(900), id3(5) .. q2(900) })))
+  check(o3 and p3.items[1].qty == 999, "Doppelte IDs: Summe auf 999 begrenzt")
+  -- Steuercodes / Hyperlinks im Namen
+  local evil = "|cffff0000Rot|r |Hitem:1:0|h[Link]|h\1\2 x|n|T123:0|t"
+  local o4, p4 = chk(x, S.Seal(pay(evil, { id3(98765) .. q2(2, true) .. string.char(#evil) .. evil })))
+  check(o4 and not p4.name:find("|", 1, true) and not p4.name:find("%c") and not p4.items[1].name:find("|", 1, true) and not p4.items[1].name:find("%c"), "Steuercodes im Namen bereinigt: " .. tostring(o4 and p4.name))
+  local longn = string.rep("ä", 60)
+  local o5, p5 = chk(x, S.Seal(pay(longn, { id3(98765) .. q2(2, true) .. string.char(#longn) .. longn })))
+  check(o5 and utf8.len(p5.name) <= 30 and utf8.len(p5.items[1].name) <= 24, "Lange Namen gekürzt (UTF-8 sauber)")
+  local o6 = chk(x, S.Seal(pay("\255\254", { id3(5) .. q2(1) })))
+  check(o6 == true, "Ungültiges UTF-8 im Namen: Name verworfen, Liste bleibt gültig")
+  local _, p6 = chk(x, S.Seal(pay("\255\254", { id3(5) .. q2(1) })))
+  check(p6.name == x.L.SHARE_DEFAULT_NAME, "Ungültiger Name -> Standardname")
+
+  -- Nie Lua-Fehler nach außen: Müll aller Art
+  local junk = { 5, true, {}, "TSL1:::", "TSL1:A:A", "TSL1::", ":::::", "TSL1:" .. string.rep("A", 3000) .. ":AAAAAA", string.rep("TSL1:", 500), "\0\0\0", ("TSL1:%s:%s"):format("_", "_") }
+  local thrown = false
+  for _, j in ipairs(junk) do if not pcall(S.Check, j) then thrown = true end end
+  check(not thrown, "Müll-Eingaben werfen nie einen Lua-Fehler")
+  check(not pcall(S.Check, secret()) == false and select(2, S.Check(secret())) == "EMPTY", "Geheimer Wert: sauber abgelehnt")
+  for i = 1, 200 do
+    local b = {} for k = 1, math.random(1, 40) do b[k] = string.char(math.random(0, 255)) end
+    if not pcall(S.Check, table.concat(b)) then thrown = true end
+    if not pcall(S.Check, S.Seal(table.concat(b))) then thrown = true end
+  end
+  check(not thrown, "Zufalls-Bytes (roh und mit gültiger Prüfsumme) werfen nie")
+
+  -- Listengrenze 20
+  local xl = mk()
+  xl.Plan.Add({ id = 10, name = "Leinenband", prof = "Schneiderei" }, 1)
+  for i = 2, 20 do xl.Plan.NewList("L" .. i) end
+  check(xl.Plan.ListCount() == 20, "Grenze: 20 Listen vorhanden")
+  local okc, pvc = chk(xl, S.Encode("Neu", { { id = 10, qty = 2 } }))
+  local sk, why = S.Save(pvc)
+  check(sk == false and why == "limit" and xl.Plan.ListCount() == 20, "Grenze: 21. Liste abgelehnt (limit)")
+  check(S.Stats().lastErr == "LIMIT", "Debug: Fehlercode LIMIT gemerkt")
+
+  -- Debug-Log: nur Zahlen/Codes, keine Namen
+  local lines = table.concat(x.PlanLines(), "\n")
+  check(lines:find("Teilen: Exporte", 1, true) and lines:find("letzter Importfehler", 1, true), "Debug-Log: Abschnitt Teilen vorhanden")
+  check(not lines:find("Nähliste", 1, true) and not lines:find("Fremdes Rezept", 1, true) and not lines:find("Leinenband", 1, true), "Debug-Log: keine Namen/Inhalte")
+
+  -- UI: Teilen-Knopf, Import-Fenster
+  local ux = mk()
+  ux.Plan.Add({ id = 10, name = "Leinenband", prof = "Schneiderei" }, 2)
+  ux.Plan.Add({ id = 555, name = "Fremd", prof = "x" }, 1)
+  ux.ShowWindow("plan")
+  local wx = ux.Modern.Peek()
+  local u for _, t in ipairs(wx.tabs) do if t.key == "plan" then u = t.ui end end
+  check(u.bShare and u.bImp, "UI: Knöpfe Teilen und Importieren vorhanden")
+  local cap, caphint
+  local realCopy = ux.ShowCopyBox
+  ux.ShowCopyBox = function(t, h) cap, caphint = t, h return true end
+  u.bShare._scripts.OnClick(u.bShare)
+  ux.ShowCopyBox = realCopy
+  check(type(cap) == "string" and cap:match("^TSL1:") and not cap:find("\n"), "UI: Teilen öffnet das Kopierfenster mit EINER Zeile Code")
+  check(caphint and caphint:find(tostring(#cap), 1, true) and caphint:find("250", 1, true) and caphint:find("Discord", 1, true), "UI: Hinweis mit Länge und Chat-Grenze")
+  u.bImp._scripts.OnClick(u.bImp)
+  local d = u.importFrame
+  check(d and d:IsShown() and d.edit and d.edit._multi, "UI: Import-Fenster mit mehrzeiligem Feld")
+  check(d.save.disabled == true, "UI: Speichern erst nach Prüfen")
+  d.edit:SetText("TSL1:kaputt")
+  d.check._scripts.OnClick(d.check)
+  check(d.err._text == ux.L.SHARE_ERR_FORMAT or d.err._text ~= "", "UI: Fehlermeldung in Klartext: " .. tostring(d.err._text))
+  check(d.save.disabled == true and ux.Plan.ListCount() == 1, "UI: nach Fehler kein Speichern")
+  d.edit:SetText(cap)
+  d.check._scripts.OnClick(d.check)
+  check(d.err._text == "" and d.pv._text:find("unbekannt", 1, true) and d.pv._text:find("Leinenband", 1, true), "UI: Vorschau mit Name, Rezepten und Markierung unbekannt: " .. tostring(d.pv._text) .. "|" .. tostring(d.err._text))
+  check(d.save.disabled ~= true, "UI: Speichern nach gültigem Code möglich")
+  d.edit:SetText(cap .. "x")
+  check(d.save.disabled == true, "UI: Textänderung macht Vorschau ungültig")
+  d.edit:SetText(cap)
+  d.check._scripts.OnClick(d.check)
+  d.save._scripts.OnClick(d.save)
+  check(not d:IsShown() and ux.Plan.ListCount() == 2 and ux.Plan.Count() == 2 and ux.Plan.Qty(10) == 2 and ux.Plan.ActiveName():find("(2)", 1, true), "UI: als neue Liste gespeichert, aktiv, (2)")
+  -- Fenster schließen schließt Import-Fenster
+  u.bImp._scripts.OnClick(u.bImp)
+  check(u.importFrame:IsShown(), "UI: Import-Fenster erneut offen")
+  ux.Modern.Peek():Hide()
+  check(not u.importFrame:IsShown(), "UI: Schließen des Fensters schließt auch das Import-Fenster")
+  -- leere Liste: Teilen gesperrt
+  ux.ShowWindow("plan")
+  ux.Plan.Clear()
+  u.Redraw = u.Redraw u.Redraw()
+  check(u.bShare.disabled == true, "UI: Teilen bei leerer Liste gesperrt")
+  -- 20 Listen: Import meldet klar
+  for i = ux.Plan.ListCount() + 1, 20 do ux.Plan.NewList("Z" .. i) end
+  u.bImp._scripts.OnClick(u.bImp)
+  check(u.note._text == ux.L.SHARE_ERR_LIMIT, "UI: Import bei 20 Listen -> klare Meldung")
+
+  -- Stilwechsel: Klassisch/Blizzard bleiben unberührt
+  ux.SetStyle("flat")
+  check(ux.Flat.Peek().activeKey == "chars", "Stilwechsel: Klassisch bleibt ohne Plan-Seite")
+  ux.SetStyle("blizzard")
+  check(true, "Stilwechsel: Blizzard ohne Fehler")
+
+  -- Einmischung
+  local fh = assert(io.open("/home/hermes/gildenaddon/PlanShare.lua", "rb"))
+  local t = fh:read("a") fh:close()
+  check(not t:find("hooksecurefunc", 1, true) and not t:find("HookScript", 1, true) and not t:find("SendChatMessage", 1, true)
+    and not t:find("print(", 1, true) and not t:find("AddMessage", 1, true) and not t:find("SendAddonMessage", 1, true), "Einmischung: PlanShare.lua ohne Hooks/Chat/Senden")
+  check(not t:find("loadstring", 1, true) and not t:find("RunScript", 1, true) and not t:find("load(", 1, true) and not t:find("CreateFrame", 1, true) and not t:find("RegisterEvent", 1, true), "PlanShare.lua: kein Ausführen von Text, keine Frames, keine Events")
+  local fh2 = assert(io.open("/home/hermes/gildenaddon/UI/ModernPlan.lua", "rb"))
+  local t2 = fh2:read("a") fh2:close()
+  check(not t2:find("loadstring", 1, true) and not t2:find("RunScript", 1, true) and not t2:find("StaticPopup_Show", 1, true) and not t2:find("StaticPopupDialogs", 1, true), "ModernPlan.lua: kein loadstring/RunScript/StaticPopup")
+end
+
 for k, v in pairs(saved) do _G[k] = v end
 issecretvalue = oldSecret

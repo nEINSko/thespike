@@ -182,7 +182,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 36, "TOC hat 36 Lua-Dateien, hat " .. #toc)
+check(#toc == 37, "TOC hat 37 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -810,7 +810,7 @@ for _, style in ipairs({ "blizzard", "flat" }) do
   local function headTexts() local t = {} for i, r in ipairs(pt.rows) do if r.head._shown and r.entry then t[#t + 1] = r.title._text end end return t end
   local v1, v2 = pt.entries[1].version, pt.entries[2].version
   check(pt.rows[1].title._text:find("|cffffd100Version " .. v1, 1, true), style .. ": Überschrift gold")
-  check(pt.rows[1].title._text:find("(30.12.2026)", 1, true), style .. ": Datum")
+  check(pt.rows[1].title._text:find("(31.12.2026)", 1, true), style .. ": Datum")
   check(pt.rows[1].title._text:find("Version " .. v1, 1, true) and pt.rows[2].title._text:find("Version " .. v2, 1, true), style .. ": neueste oben")
   check(pt.rows[1].body._shown and pt.rows[1].body._text:find("\226\128\162", 1, true), style .. ": Stichpunkte mit Punkt (neueste offen)")
   check(pt.empty._shown == false, style .. ": 'Keine Patchnotes' versteckt")

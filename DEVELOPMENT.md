@@ -228,6 +228,26 @@ Nur Kontaktaufnahme: kein Handel, nichts wird automatisch in Chat oder Post gesc
 - **Debug**: Abschnitt "Anfragen (Addon)" mit Zahlen (nie Namen/Texte).
 - **Grenzen / später**: Platzhalter "Gesuchte Rezepte" (Quest-/Wiki-Links, Datenquelle offen) — nicht in dieser Version.
 
+## Einkaufslisten teilen (v0.16.0)
+
+Datei `PlanShare.lua` (Logik, kein Frame, keine Events), Knöpfe „Teilen“ / „Importieren“ in `UI/ModernPlan.lua` (nur Modern).
+Reiner Text, kein Sync, kein Netzwerk, nie automatisch gesendet, nie ausgeführt (nur geparst).
+
+- **Format**: `TSL1:<Nutzdaten>:<Prüfsumme>`, Alphabet `A-Z a-z 0-9 - _` und `:` (kein `|`, nichts, was Chat/Discord verstümmelt).
+  Nutzdaten und Prüfsumme sind base64url ohne `=`. Nutzdaten-Bytes: `[Namenslänge][Listenname UTF-8][Anzahl]`, je Rezept
+  `[ID 3 Byte][Feld 2 Byte]` mit Feld = Menge + 32768 wenn ein Name folgt, dann `[Länge][Name]`. Prüfsumme = Adler-32 (4 Byte) über die Nutzdaten.
+- **Größe**: Ziel höchstens ~700 Zeichen für 40 Rezepte. Rezeptnamen (<= 24 Zeichen) kommen nur hinein, solange das Ziel hält
+  (gemessen: 5 Rezepte 208, 20 Rezepte 695, 40 Rezepte 688 Zeichen mit langen Namen; 40 Rezepte ohne Namen 283).
+  Ersatznamen („Rezept 123“) werden nicht übertragen.
+- **Prüfen** (Reihenfolge): <= 4000 Zeichen, Leerraum/Zeilenumbrüche/Backticks werden entfernt, nur erlaubte Zeichen, Präfix `TSL`,
+  Version `TSL1`, Prüfsumme, Längenfelder, ID 1..9999999, Menge 1..999, höchstens 40 Rezepte, Namen von `|c |r |H |T` und Steuerzeichen
+  bereinigt, ungültiges UTF-8 verworfen, doppelte IDs zusammengefasst (Menge auf 999 begrenzt). Fehlercodes: EMPTY, LEN, CHARS, PREFIX,
+  VERSION, FORMAT, DATA, CRC, NORECIPES, TOOMANY, VALUES. `Share.Check` wirft nie.
+- **Übernahme**: nur „Als neue Liste speichern“ (`Plan.Import`), nie überschreiben, Namensgleichheit -> „ (2)“, höchstens 20 Listen
+  (sonst klare Meldung), neue Liste wird aktiv. Unbekannte Rezept-IDs bleiben mit gekürztem Namen, Zutaten „nicht lesbar“.
+- **Debug-Log**: Zeile „Teilen: Exporte … | Prüfungen … | Importe … | Fehler … | letzter Importfehler: <Code>“, nie Namen/Inhalte.
+- **Nicht gebaut**: Teilen per Sync/Whisper, Chat-Links, Cloud, QR, Aufteilung in Teile (nur Hinweis im Kopierfenster).
+
 ## Einkaufslisten (benannt, v0.14.0)
 
 - **Daten:** `db.plans = { order = {id,...}, lists = { [id] = { name, items = { {id=recipeID, name, prof, qty 1-999}, ... }, updated } }, active = id, migrated = true }`. Höchstens 20 Listen, je 40 Rezepte (`Plan.MAX_RECIPES`), Name 1-30 Zeichen. `Plans()` in Plan.lua prüft/repariert bei jedem Zugriff, wenn die Struktur nicht stimmt (fehlende Felder, Strings als Zahlen, doppelte Namen, ungültige `active`); wirft nie.

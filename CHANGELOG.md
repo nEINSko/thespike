@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.16.0 (31.12.2026)
+- Neu: Einkaufslisten teilen. „Teilen“ zeigt einen Code, „Importieren“ liest ihn.
+
 ## 0.15.0 (30.12.2026)
 - Neu: Handwerker per Addon anfragen. Antworten auf „Mein Charakter“.
 - Anfragen lassen sich sperren oder in den Einstellungen abschalten.

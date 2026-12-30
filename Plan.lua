@@ -323,6 +323,21 @@ function Plan.NewList(name)
   return true, AddList(P, nm, {}), nm
 end
 
+-- 0.16.0: Hilfen für PlanShare.lua (Teilen per Code). CleanName/CutChars bereinigen fremde Namen.
+Plan.CleanName, Plan.CutChars = CleanName, CutChars
+
+-- Importierte Liste als NEUE Liste speichern (nie bestehende überschreiben); wird aktiv. items sind schon geprüft
+-- (id, name, prof, qty). Namensgleichheit: " (2)" wie sonst. Rückgabe: true, id, Name | false, "limit"/"db"
+function Plan.Import(name, items)
+  local P = Plans()
+  if not P then return false, "db" end
+  if #P.order >= MAX_LISTS then return false, "limit" end
+  local nm = UniqueName(NameTaken(P), CleanName(name) or L.SHARE_DEFAULT_NAME)
+  local keep = CleanItems(items)
+  while #keep > MAX_RECIPES do keep[#keep] = nil end
+  return true, AddList(P, nm, keep), nm
+end
+
 -- Aktive Liste umbenennen. Rückgabe: true, Name | false, "name"/"db"
 function Plan.Rename(name)
   local P = Plans()
@@ -785,5 +800,9 @@ function ns.PlanLines()
     .. " | Bank offen: " .. (st.bankOpen and "ja (Taschen-Ereignis für Bankstand angemeldet)" or "nein")
     .. " | Namen angefordert: " .. st.nameReqs
   out[#out + 1] = "Letzter Fehler: " .. (st.lastErr or "-")
+  if ns.PlanShare and ns.PlanShare.Lines then
+    local okS, ls = pcall(ns.PlanShare.Lines)
+    if okS and type(ls) == "table" then for _, s in ipairs(ls) do out[#out + 1] = s end end
+  end
   return out
 end

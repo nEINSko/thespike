@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.16.0", date = "31.12.2026", items = {
+    "Neu: Einkaufslisten teilen. „Teilen“ zeigt einen Code, „Importieren“ liest ihn.",
+  } },
   { version = "0.15.0", date = "30.12.2026", items = {
     "Neu: Handwerker per Addon anfragen. Antworten auf „Mein Charakter“.",
     "Anfragen lassen sich sperren oder in den Einstellungen abschalten.",
