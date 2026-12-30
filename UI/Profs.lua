@@ -12,7 +12,7 @@ local HEAD_H, BAR_H, CRAFT_H, DETAIL_H = 26, 24, 86, 104
 local DOT = "\226\128\162"
 local MAX_NAMES = 4                     -- Namen in der Spalte "Wer kann es"
 
-local function MK(name) return ns.MatchKey and ns.MatchKey(name) or tostring(name) end
+local function MK(name) return ns.ProfKey and ns.ProfKey(name) or (ns.MatchKey and ns.MatchKey(name) or tostring(name)) end
 
 -- ---------------------------------------------------------------- Helfer (rein, testbar)
 -- Online-Punkt: grün = online, grau = offline, dunkelgrau = unbekannt

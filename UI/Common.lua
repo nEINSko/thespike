@@ -429,16 +429,32 @@ function UI.SetAskButtons(tab, g, crafters)
   UI.RefreshMailButtons()
 end
 
--- Zeilen + Zähler + Leertext des Rezepte-Tabs je nach Modus (normal / nur Lücken)
-function UI.RecipeTabData(tab, text)
+-- Beruf-Filter (tab.profFilter): "all"/nil = alles, sonst nur Gruppen dieses Berufs (deutsch/englisch gleich)
+function UI.FilterByProf(list, key)
+  if key == nil or key == "all" then return list end
+  local want, out = ns.ProfKey(key), {}
+  for _, g in ipairs(list) do if ns.ProfKey(g.prof) == want then out[#out + 1] = g end end
+  return out
+end
+
+-- Treffer + Zähler + Leertext (Beruf-Filter UND Suchtext; Modus normal / nur Lücken)
+function UI.RecipeHits(tab, text)
   tab.index = ns.BuildRecipeIndex()
+  local byProf = tab.profFilter ~= nil and tab.profFilter ~= "all"
   local hits
   if tab.gaps then
-    hits = ns.SearchRecipes(ns.BuildGapList(1, tab.index), text)
-    return UI.GapRows(hits), string.format(L.GAPS_COUNT, #hits), L.GAPS_NONE
+    hits = ns.SearchRecipes(UI.FilterByProf(ns.BuildGapList(1, tab.index), tab.profFilter), text)
+    return hits, string.format(L.GAPS_COUNT, #hits), L.GAPS_NONE
   end
-  hits = ns.SearchRecipes(tab.index, text)
-  return UI.RecipeRows(hits), string.format(L.HITS, #hits), (#tab.index == 0 and L.NO_RECIPES or L.NO_HITS)
+  hits = ns.SearchRecipes(UI.FilterByProf(tab.index, tab.profFilter), text)
+  local empty = (#tab.index == 0 and L.NO_RECIPES) or (byProf and L.NO_HITS_PROF) or L.NO_HITS
+  return hits, string.format(L.HITS, #hits), empty
+end
+
+-- Zeilen + Zähler + Leertext des Rezepte-Tabs (Spiel-/Einfach-Stil)
+function UI.RecipeTabData(tab, text)
+  local hits, count, empty = UI.RecipeHits(tab, text)
+  return (tab.gaps and UI.GapRows or UI.RecipeRows)(hits), count, empty
 end
 
 -- ---------------------------------------------------------------- Tab Patchnotes (beide Stile)

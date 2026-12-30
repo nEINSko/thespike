@@ -513,12 +513,12 @@ local function BuildSettings(page, f)
   v.style:SetPoint("RIGHT", v.styleRow, "RIGHT", -16, 0)
 
   v.schemeRow = AddRow(c1, L.MD_SCHEME, L.MD_SCHEME_TIP, function() T.SetScheme(DEF_SCHEME) v.Refresh() end)
-  v.scheme = W.Segment(v.schemeRow, { { key = "dusk", label = L.MD_SCHEME_DUSK }, { key = "night", label = L.MD_SCHEME_NIGHT } }, 68,
+  v.scheme = W.Segment(v.schemeRow, { { key = "earth", label = L.MD_SCHEME_EARTH }, { key = "night", label = L.MD_SCHEME_NIGHT }, { key = "dusk", label = L.MD_SCHEME_DUSK } }, 62,
     function(key) if not loading then T.SetScheme(key) v.Refresh() end end)
   v.scheme:SetPoint("RIGHT", v.schemeRow, "RIGHT", -40, 0)
 
   v.accentRow = AddRow(c1, L.MD_ACCENT, L.MD_ACCENT_TIP, function() T.SetAccent(DEF_ACCENT) v.Refresh() end)
-  v.accent = W.Segment(v.accentRow, { { key = "blue", label = L.MD_ACCENT_BLUE }, { key = "gold", label = L.MD_ACCENT_GOLD } }, 68,
+  v.accent = W.Segment(v.accentRow, { { key = "peach", label = L.MD_ACCENT_PEACH }, { key = "gold", label = L.MD_ACCENT_GOLD }, { key = "blue", label = L.MD_ACCENT_BLUE } }, 62,
     function(key) if not loading then T.SetAccent(key) v.Refresh() end end)
   v.accent:SetPoint("RIGHT", v.accentRow, "RIGHT", -40, 0)
 
@@ -760,8 +760,8 @@ local function Build()
   local env = LegacyEnv()
   local builders = {
     chars = function(p) f.chars = BuildGuild(p, env, f) return f.chars end,
-    profs = function(p) return UI.BuildProfsTab(p, env) end,
-    recipes = function(p) return UI.BuildRecipesTab(p, env) end,
+    profs = function(p) return UI.BuildModernProfs(p) end,
+    recipes = function(p) return UI.BuildModernRecipes(p) end,
     patchnotes = function(p) return UI.BuildModernPatchnotes(p) end,
   }
   for _, n in ipairs(NAV) do

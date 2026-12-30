@@ -9,16 +9,23 @@ local n = fresh()
 local T = n.Theme
 check(T ~= nil and n.W ~= nil and n.Modern ~= nil, "Modern: Theme, Widgets, Backend geladen")
 
--- Standardwerte der DB (Entscheidung 29.12.): Nacht + Gold, Fensterstil bleibt Blizzard
+-- Standardwerte der DB (0.12.0): Erde + Pfirsich, Fensterstil bleibt Blizzard
 local s = n.Settings()
-check(s.scheme == "night", "Modern: DB-Standard scheme=night, ist " .. tostring(s.scheme))
-check(s.accent == "gold", "Modern: DB-Standard accent=gold, ist " .. tostring(s.accent))
+check(s.scheme == "earth", "Modern: DB-Standard scheme=earth, ist " .. tostring(s.scheme))
+check(s.accent == "peach", "Modern: DB-Standard accent=peach, ist " .. tostring(s.accent))
 check(n.GetStyle() == "blizzard", "Modern: Standard-Fensterstil bleibt blizzard")
 s.scheme, s.accent = "kaputt", 5
 n.Settings()
-check(s.scheme == "night" and s.accent == "gold", "Modern: ungültige Werte fallen auf Nacht/Gold")
+check(s.scheme == "earth" and s.accent == "peach", "Modern: ungültige Werte fallen auf Erde/Pfirsich")
+s.scheme, s.accent = "night", "gold"
+n.Settings()
+check(s.scheme == "night" and s.accent == "gold", "Modern: gespeichertes Nacht/Gold bleibt")
+s.scheme, s.accent = "dusk", "blue"
+n.Settings()
+check(s.scheme == "dusk" and s.accent == "blue", "Modern: gespeichertes Dusk/Blau bleibt")
 
--- Token-Auflösung
+-- Token-Auflösung (Nacht + Gold ausdrücklich gewählt)
+T.SetScheme("night") T.SetAccent("gold")
 local function hex(tok) return T.Hex(tok) end
 check(hex("panel") == "111520" and hex("bg") == "0e121b" and hex("sidebar") == "0a0d14", "Token Nacht: panel/bg/sidebar")
 check(hex("footer") == "0b0f17" and hex("control") == "151b27" and hex("header") == "171f33", "Token Nacht: footer/control/header")
@@ -123,18 +130,19 @@ local pg = n.W.Progress(f, 100)
 pg.SetValue(2)
 check(pg.fill:IsShown(), "Fortschritt")
 
--- Einstellungen
+-- Einstellungen (Ausgangslage: Standard Erde + Pfirsich)
+T.SetScheme("earth") T.SetAccent("peach")
 n.ShowWindow("settings")
 local v = win.settingsPage.v
 check(v ~= nil, "Einstellungsseite gebaut")
-check(v.scheme.selected == "night" and v.accent.selected == "gold", "Einstellungen zeigen Nacht + Gold")
+check(v.scheme.selected == "earth" and v.accent.selected == "peach", "Einstellungen zeigen Erde + Pfirsich")
 check(not v.schemeRow.bar:IsShown() and not v.accentRow.bar:IsShown(), "Standard: kein Abweichungsbalken")
-v.accent.buttons[1]._scripts.OnClick(v.accent.buttons[1])
+v.accent.buttons[3]._scripts.OnClick(v.accent.buttons[3])
 check(n.Settings().accent == "blue" and v.accentRow.bar:IsShown(), "Akzent Blau gesetzt, Balken sichtbar")
-v.scheme.buttons[1]._scripts.OnClick(v.scheme.buttons[1])
+v.scheme.buttons[3]._scripts.OnClick(v.scheme.buttons[3])
 check(n.Settings().scheme == "dusk" and v.schemeRow.bar:IsShown(), "Schema Dusk gesetzt")
 v.accentRow._scripts.OnMouseUp(v.accentRow, "RightButton")
-check(n.Settings().accent == "gold" and not v.accentRow.bar:IsShown(), "Rechtsklick = Standard Gold")
+check(n.Settings().accent == "peach" and not v.accentRow.bar:IsShown(), "Rechtsklick = Standard Pfirsich")
 v.quiet.sw._scripts.OnClick(v.quiet.sw)
 check(n.Quiet() == false, "Ruhiger Modus aus über Schalter")
 v.quiet.sw._scripts.OnClick(v.quiet.sw)
@@ -148,7 +156,7 @@ local dlg = win.tsConfirm
 check(dlg and dlg:IsShown(), "Bestätigungsdialog offen")
 dlg.ok._scripts.OnClick(dlg.ok)
 check(not dlg:IsShown(), "Dialog geschlossen")
-check(n.Settings().scheme == "night" and n.Settings().accent == "gold", "Reset: Nacht + Gold wiederhergestellt")
+check(n.Settings().scheme == "earth" and n.Settings().accent == "peach", "Reset: Erde + Pfirsich wiederhergestellt")
 check(n.DB().chars["Realm-Bob"] ~= nil, "Reset löscht keine Chars")
 check(n.GetStyle() == "modern", "Reset: Fensterstil zurück auf Standard (modern)")
 
@@ -336,4 +344,205 @@ do
       check(ns2.lastError == nil, tag .. "kein Fehler: " .. tostring(ns2.lastError))
     end
   end
+end
+
+-- ================= 0.12.0: Erde, Berufe-/Rezepte-Seite Modern, Berufsfilter =================
+do
+  local function lum(hx)
+    local function ch(i) local v = tonumber(hx:sub(i, i + 1), 16) / 255 return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
+    return 0.2126 * ch(1) + 0.7152 * ch(3) + 0.0722 * ch(5)
+  end
+  local function contrast(a, b) local x, y = lum(a), lum(b) if x < y then x, y = y, x end return (x + 0.05) / (y + 0.05) end
+
+  local nt = fresh(true)
+  local TT = nt.Theme
+  -- 9 Kombinationen: Tokens lösen auf, nichts fehlt, Kontraste >= 4,5
+  local surfaces = { "sidebar", "footer", "bg", "panel", "control", "header" }
+  for _, sc in ipairs({ "earth", "night", "dusk" }) do
+    for _, ac in ipairs({ "peach", "gold", "blue" }) do
+      TT.SetScheme(sc) TT.SetAccent(ac)
+      local tag = sc .. "/" .. ac .. ": "
+      TT.missing = {}
+      local worst = 99
+      for _, tok in ipairs({ "text", "textDim", "textMuted" }) do
+        for _, sf in ipairs(surfaces) do
+          -- Regel seit 0.11.0: muted nicht auf header, wo < 4,5 (Nacht/Dusk); Erde schafft es überall
+          if not (sc ~= "earth" and tok == "textMuted" and sf == "header") then
+            worst = math.min(worst, contrast(TT.Hex(tok), TT.Hex(sf)))
+          end
+        end
+      end
+      check(worst >= 4.5, tag .. "Text auf allen sechs Flächen >= 4,5 (schlechtester " .. string.format("%.2f", worst) .. ")")
+      check(contrast(TT.Hex("onAccent"), TT.Hex("accent")) >= 4.5, tag .. "Schrift auf Akzent >= 4,5")
+      check(contrast(TT.Hex("accent"), TT.Hex("panel")) >= 4.5, tag .. "Akzent auf panel >= 4,5")
+      check(next(TT.missing) == nil, tag .. "keine fehlenden Tokens")
+    end
+  end
+  TT.SetScheme("earth") TT.SetAccent("peach")
+  local function hx(t) return TT.Hex(t) end
+  check(hx("sidebar") == "140a02" and hx("footer") == "160b03" and hx("bg") == "1b0d03", "Erde: sidebar/footer/bg")
+  check(hx("panel") == "25140a" and hx("control") == "2e1b0e" and hx("header") == "3c2210", "Erde: panel/control/header")
+  check(hx("text") == "f4e9dc" and hx("textDim") == "d3bfa9" and hx("textMuted") == "b49a82", "Erde: Textleiter warm")
+  check(hx("accent") == "e0ac84" and hx("onAccent") == "1b0d03", "Pfirsich + dunkles Braun darauf")
+  TT.SetScheme("night") TT.SetAccent("gold")
+  check(hx("text") == "f2f5fb" and hx("onAccent") == "07131c", "Nacht/Gold: Texttöne kühl wie vorher")
+  TT.SetScheme("earth") TT.SetAccent("peach")
+
+  -- Berufsnamen: Normalisierung, Index
+  nt.Settings().style = "modern"
+  check(nt.ProfDisplay("First Aid") == "Erste Hilfe" and nt.ProfDisplay("Erste Hilfe") == "Erste Hilfe", "First Aid = Erste Hilfe")
+  check(nt.ProfKey("Alchemy") == nt.ProfKey("Alchemie") and nt.ProfKey("Alchemie") ~= nt.ProfKey("Bergbau"), "Alchemy = Alchemie")
+  check(nt.ProfIconName("Mining") == "prof-bergbau" and nt.ProfIconName("Unbekannt") == nil, "Icon-Zuordnung, unbekannt = nil")
+  local db = nt.DB()
+  db.chars = {}
+  local function ch(key, profs, recs)
+    db.chars[key] = { class = "MAGE", level = 60, guild = "G", updated = os.time() - 100, professions = profs, recipes = recs }
+  end
+  ch(nt.CharKey(), { { name = "First Aid", skill = 100, max = 300 }, { name = "Schneiderei", skill = 300, max = 300 } },
+    { ["First Aid"] = { [1] = "Verband" }, Schneiderei = { [10] = "Leinenrobe", [11] = "Seidenhut" } })
+  ch("Realm-Anna", { { name = "Erste Hilfe", skill = 50, max = 300 }, { name = "Bergbau", skill = 80, max = 300 } },
+    { ["Erste Hilfe"] = { [1] = "Verband", [2] = "Leinenverband" }, Bergbau = { [20] = "Kupfer verhütten", [21] = "Bronze verhütten" } })
+  ch("Realm-Bob", { { name = "Kochkunst", skill = 20, max = 300 } }, { Kochkunst = { [30] = "Suppe", [31] = "Braten" } })
+  local idx = nt.BuildProfessionIndex()
+  local names, firstAid = {}, nil
+  for _, pr in ipairs(idx) do names[#names + 1] = pr.name if pr.name == "Erste Hilfe" then firstAid = pr end end
+  check(#idx == 4 and firstAid and #firstAid.list == 2, "Index: First Aid + Erste Hilfe = eine Zeile mit 2 Handwerkern (" .. table.concat(names, ",") .. ")")
+
+  -- Filter (alle Stile): 3 Berufe x 2 Rezepte
+  local UI = nt.UI
+  local tab = { profFilter = "all", gaps = false }
+  local function names2(rows) local o = {} for _, r in ipairs(rows) do o[#o + 1] = r.name end return table.concat(o, ",") end
+  local hits, count = UI.RecipeHits(tab, "")
+  check(#hits == 8, "Filter all: alle 8 Rezepte (" .. #hits .. ")")
+  tab.profFilter = "Schneiderei"
+  hits, count = UI.RecipeHits(tab, "")
+  check(#hits == 2 and hits[1].prof == "Schneiderei" and hits[2].prof == "Schneiderei", "Filter Schneiderei: nur Schneiderei (" .. names2(hits) .. ")")
+  check(count:find("2", 1, true), "Trefferzahl-Text passt: " .. tostring(count))
+  hits = UI.RecipeHits(tab, "seide")
+  check(#hits == 1 and hits[1].name == "Seidenhut", "Beruf + Suchtext")
+  hits = UI.RecipeHits({ profFilter = "Schneiderei", gaps = true }, "")
+  local allGap = #hits > 0
+  for _, g in ipairs(hits) do if g.prof ~= "Schneiderei" then allGap = false end end
+  check(allGap, "Beruf + Nur Lücken: nur Schneiderei (" .. #hits .. ")")
+  local h2, c2, e2 = UI.RecipeHits({ profFilter = "Gibtsnicht" }, "")
+  check(#h2 == 0 and e2 == nt.L.NO_HITS_PROF, "unbekannter Beruf: leer + 'Keine Treffer in diesem Beruf'")
+  hits = UI.RecipeHits({ profFilter = "First Aid" }, "")
+  check(#hits == 2, "Filter 'First Aid' trifft auch 'Erste Hilfe'-Rezepte (" .. #hits .. ")")
+  hits = UI.RecipeHits({ profFilter = "Erste Hilfe" }, "")
+  check(#hits == 2, "Filter 'Erste Hilfe' trifft beide Schreibweisen")
+  local d1 = UI.RecipeTabData({ profFilter = "Bergbau", gaps = false }, "")
+  check(#d1 == 2, "RecipeTabData (alte Stile) filtert: " .. #d1)
+
+  -- Modern: Berufe-Seite
+  local w = nt.GetWindow and nil
+  nt.ShowWindow("profs")
+  local mw = nt.Modern.Peek()
+  local function page(key) for _, t in ipairs(mw.tabs) do if t.key == key then return t.ui end end end
+  local pp = page("profs")
+  check(pp and pp.side and pp.crafterList and pp.recipeList and pp.Refresh, "Modern-Berufe: Bausteine da")
+  check(not (pp.side.items[1] and pp.side.items[1].key == "all"), "Modern-Berufe: kein 'Alle Berufe'")
+  check(#pp.side.items == 4, "Modern-Berufe: 4 Berufe in der Liste (" .. #pp.side.items .. ")")
+  check(pp.side.items[1].total >= pp.side.items[2].total, "Modern-Berufe: nach Handwerker-Zahl sortiert")
+  check(pp.side.selected ~= nil and pp.filter == pp.side.selected, "Modern-Berufe: Standardauswahl gesetzt (" .. tostring(pp.filter) .. ")")
+  pp.filter = "Schneiderei" pp.side.Select("Schneiderei") pp.ShowProf("Schneiderei")
+  check(#pp.recipeList.data == 2 and #pp.crafterList.data == 1, "Modern-Berufe: Schneiderei 2 Rezepte, 1 Handwerker")
+  check(pp.name._text == "Schneiderei" and pp.sub._text:find("1 Handwerker", 1, true), "Modern-Berufe: Kopfkarte " .. tostring(pp.sub._text))
+  pp.onlineChip._scripts.OnClick(pp.onlineChip)
+  check(pp.onlyOnline == true and #pp.crafterList.data == 1, "Modern-Berufe: Chip Nur online (eigener Char online)")
+  pp.onlineChip._scripts.OnClick(pp.onlineChip)
+  pp.gapChip._scripts.OnClick(pp.gapChip)
+  check(pp.gaps == true, "Modern-Berufe: Chip Nur Lücken")
+  pp.gapChip._scripts.OnClick(pp.gapChip)
+  pp.search.SetText("seide") pp.search.edit._scripts.OnTextChanged(pp.search.edit)
+  check(#pp.recipeList.data == 1, "Modern-Berufe: Suche")
+  pp.search.SetText("") pp.search.edit._scripts.OnTextChanged(pp.search.edit)
+  pp.recipeList.data[1].payload = pp.recipeList.data[1].payload
+  pp.detail.Set(pp.recipeList.data[1].recipe)
+  check(pp.detail.ask[1]:IsShown() and pp.detail.hint:IsShown() == false, "Modern-Berufe: Detail zeigt Anfrage-Knopf")
+  -- Icon / Buchstabe
+  local rowIc = pp.side.rows[1].ic
+  check(rowIc.isLetter == false or rowIc.isLetter == true, "Modern-Berufe: Icon-Platte da")
+  local icL = UI.ModernIcon(mw, 24)
+  icL.Set(nil, "Zauberei", false)
+  check(icL.isLetter == true and icL.letter._text == "Z", "fehlendes Icon -> Anfangsbuchstabe")
+  icL.Set("prof-bergbau", "Bergbau", true)
+  check(icL.isLetter == false, "vorhandenes Icon -> Textur")
+  -- Fensterbreiten
+  for _, wpx in ipairs({ 600, 860, 1300 }) do pp.Layout(wpx) end
+  check(nt.lastError == nil, "Modern-Berufe: Layout 600/860/1300 ohne Fehler: " .. tostring(nt.lastError))
+  pp.recipeList.Scroll(1) pp.crafterList.Scroll(1) pp.side.Scroll(1)
+
+  -- Modern: Rezepte-Seite
+  nt.ShowWindow("recipes")
+  local rp = page("recipes")
+  check(rp and rp.side and rp.list and rp.detail and rp.Refresh, "Modern-Rezepte: Bausteine da")
+  check(rp.side.items[1].key == "all" and rp.side.items[1].total == 8, "Modern-Rezepte: 'Alle' oben mit Gesamtzahl 8")
+  check(#rp.list.data == 8 and rp.count._text:find("8", 1, true), "Modern-Rezepte: Alle = 8 Treffer (" .. #rp.list.data .. ")")
+  rp.profFilter = "Schneiderei" rp.Refresh()
+  check(#rp.list.data == 2 and rp.side.selected == "Schneiderei", "Modern-Rezepte: Beruf filtert wirklich (" .. #rp.list.data .. ")")
+  rp.Refresh()
+  check(rp.profFilter == "Schneiderei" and #rp.list.data == 2, "Modern-Rezepte: Auswahl bleibt über Refresh")
+  rp.search.SetText("seide") rp.search.edit._scripts.OnTextChanged(rp.search.edit)
+  check(#rp.list.data == 1, "Modern-Rezepte: Beruf + Suchtext")
+  rp.search.SetText("") rp.search.edit._scripts.OnTextChanged(rp.search.edit)
+  rp.profFilter = "Bergbau" rp.gapChip._scripts.OnClick(rp.gapChip)
+  check(rp.gaps and #rp.list.data >= 1, "Modern-Rezepte: Beruf + Nur Lücken (" .. #rp.list.data .. ")")
+  for _, d in ipairs(rp.list.data) do check(d.recipe.prof == "Bergbau", "Modern-Rezepte: Lücken nur Bergbau") end
+  rp.gapChip._scripts.OnClick(rp.gapChip)
+  rp.profFilter = "Angeln" rp.Refresh()
+  check(#rp.list.data == 0 or rp.profFilter == "all", "Modern-Rezepte: unbekannter Beruf fällt zurück")
+  rp.profFilter = "all" rp.Refresh()
+  rp.list.data[1].cols = rp.list.data[1].cols
+  rp.detail.Set(rp.list.data[1].recipe)
+  check(rp.detail.title._text ~= "" and not rp.detail.hint:IsShown(), "Modern-Rezepte: Detail zeigt Rezept")
+  rp.detail.Set(nil)
+  check(rp.detail.hint:IsShown() and rp.detail.hint._text == nt.L.MD_RECIPES_HINT, "Modern-Rezepte: Leerzustand-Hinweis")
+  for _, wpx in ipairs({ 600, 860, 1300 }) do rp.Layout(wpx) end
+  rp.list.Scroll(1)
+  check(nt.lastError == nil, "Modern-Rezepte: kein Fehler: " .. tostring(nt.lastError))
+
+  -- Leere DB
+  local ne = fresh(true)
+  ne.Settings().style = "modern"
+  ne.DB().chars = {}
+  ne.ShowWindow("profs")
+  local ew = ne.Modern.Peek()
+  local ep
+  for _, t in ipairs(ew.tabs) do if t.key == "profs" then ep = t.ui end end
+  check(ep and ep.empty:IsShown() and #ep.side.items == 0, "Modern-Berufe: leere DB zeigt Leersatz")
+  ne.ShowWindow("recipes")
+  local er
+  for _, t in ipairs(ew.tabs) do if t.key == "recipes" then er = t.ui end end
+  check(er and er.empty:IsShown() and #er.list.data == 0, "Modern-Rezepte: leere DB zeigt Leersatz")
+  check(ne.lastError == nil, "leere DB: kein Fehler")
+
+  -- ein Beruf / viele Berufe
+  local n1 = fresh(true)
+  n1.Settings().style = "modern"
+  local c1 = n1.GetChar(true)
+  c1.class = "MAGE" c1.level = 5
+  c1.professions = { { name = "Angeln", skill = 5, max = 75 } }
+  c1.recipes = {}
+  n1.ShowWindow("profs")
+  local ow
+  for _, t in ipairs(n1.Modern.Peek().tabs) do if t.key == "profs" then ow = t.ui end end
+  check(ow and #ow.side.items == 1 and ow.filter == "Angeln", "Modern-Berufe: ein Beruf wird gewählt")
+  local nm2 = fresh(true)
+  nm2.Settings().style = "modern"
+  local many = {}
+  for i = 1, 30 do many[i] = { name = "Beruf" .. i, skill = i, max = 300 } end
+  local cm = nm2.GetChar(true)
+  cm.class = "MAGE" cm.level = 5 cm.professions = many cm.recipes = {}
+  nm2.ShowWindow("profs")
+  local mp
+  for _, t in ipairs(nm2.Modern.Peek().tabs) do if t.key == "profs" then mp = t.ui end end
+  check(mp and #mp.side.items == 30 and mp.side.shown and mp.side.shown < 30, "Modern-Berufe: viele Berufe, Liste scrollt (sichtbar " .. tostring(mp and mp.side.shown) .. ")")
+  mp.side.Scroll(5)
+  check(mp.side.offset == 5, "Modern-Berufe: Scroll der Berufsliste")
+  check(nm2.lastError == nil, "viele Berufe: kein Fehler")
+
+  -- Schrift >= 11 px auch auf den neuen Seiten, Debug-Log nennt Schema/Akzent
+  local small = 0
+  for _, f in ipairs(TT.Fonts()) do if f.size < 11 then small = small + 1 end end
+  check(small == 0, "neue Seiten: alle FontStrings >= 11 px")
 end

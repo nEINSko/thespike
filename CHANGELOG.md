@@ -1,5 +1,11 @@
 # Patchnotes
 
+## 0.12.0 (30.12.2026)
+- Neue Farbwelt "Erde": warmes Braun mit Pfirsich, jetzt Standard.
+- Berufe- und Rezepte-Seite neu im Modern-Stil, mit Berufs-Icons.
+- Rezepte: Die Berufsauswahl links filtert jetzt wirklich.
+- Englische und deutsche Berufsnamen werden zusammengeführt.
+
 ## 0.11.2 (30.12.2026)
 - Seitenleiste im Modern-Stil: nichts überlappt mehr.
 - Gilden-Seite: Name deiner Gilde als Titel, Klassen mehrfach wählbar.

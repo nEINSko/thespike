@@ -201,6 +201,7 @@ function ns.BuildReport()
 
   section("Fenster", function()
     add("Fensterstil: aktiv " .. S(ns.ActiveStyle and ns.ActiveStyle()) .. ", gewählt " .. S(ns.GetStyle and ns.GetStyle()))
+    if ns.Theme then add("Schema/Akzent: " .. S(ns.Theme.Scheme()) .. " / " .. S(ns.Theme.Accent())) end
     add("Blizzard-Bau: " .. (ns.blizzFailed and ("GESCHEITERT: " .. S(ns.blizzError)) or "ok/nicht versucht")
       .. " | fehlendes Template/Funktion: " .. S(ns.BlizzMissing and ns.BlizzMissing() or "-"))
     add("Letzter Fehler (Sitzung): " .. S(ns.lastError or "-"))

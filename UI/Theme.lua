@@ -2,7 +2,7 @@
 -- Farb- und Maß-Token für den Stil "Modern" (eigene Werte, eigener Code). Alle Farben des
 -- Stils kommen von hier: jede Region meldet sich mit einem Tokennamen an (Fill / Tint / Ink / Line),
 -- Theme.Apply() malt alles neu (Schemawechsel live, kein Reload).
--- Standard im Stil Modern: Schema "Nacht", Akzent "Gold". Dusk und Blau bleiben wählbar.
+-- Standard im Stil Modern (seit 0.12.0): Schema "Erde", Akzent "Pfirsich". Nacht, Dusk, Gold und Blau bleiben wählbar.
 local _, ns = ...
 ns = ns or {}
 local Theme = {}
@@ -14,10 +14,13 @@ Theme.missing = {}                         -- unbekannte Tokennamen (für Tests)
 
 -- ---------------------------------------------------------------- Werte
 local SCHEMES = {
+  -- Erde: warmes Espresso-Braun, Texttöne ebenfalls warm (überschreiben FIXED)
+  earth = { sidebar = "#140A02", footer = "#160B03", bg = "#1B0D03", panel = "#25140A", control = "#2E1B0E", header = "#3C2210",
+            text = "#F4E9DC", textDim = "#D3BFA9", textMuted = "#B49A82" },
   dusk  = { sidebar = "#10151F", footer = "#121824", bg = "#161C2A", panel = "#1A2132", control = "#212A3D", header = "#243050" },
   night = { sidebar = "#0A0D14", footer = "#0B0F17", bg = "#0E121B", panel = "#111520", control = "#151B27", header = "#171F33" },
 }
-local ACCENTS = { blue = "#5CC8FF", gold = "#E6B85A" }
+local ACCENTS = { peach = "#E0AC84", blue = "#5CC8FF", gold = "#E6B85A" }
 local FIXED = {
   onAccent = "#07131C", success = "#6BD999", warning = "#F2B84B", danger = "#F06F6F",
   text = "#F2F5FB", textDim = "#BCC5D8", textMuted = "#8D97AD",
@@ -30,9 +33,11 @@ local TINT = {
   successWash = { "success", 0.16 }, warningWash = { "warning", 0.16 },
   dangerWash = { "danger", 0.16 }, dangerHover = { "danger", 0.24 },
 }
-Theme.SCHEME_LIST = { "dusk", "night" }
-Theme.ACCENT_LIST = { "blue", "gold" }
-Theme.DEFAULT_SCHEME, Theme.DEFAULT_ACCENT = "night", "gold"
+Theme.SCHEME_LIST = { "earth", "night", "dusk" }
+Theme.ACCENT_LIST = { "peach", "gold", "blue" }
+Theme.DEFAULT_SCHEME, Theme.DEFAULT_ACCENT = "earth", "peach"
+-- Schrift auf dem Akzent: Pfirsich bekommt das dunkle Braun der Erde (Kontrast 9,41), Blau/Gold das kühle Dunkel
+local ON_ACCENT = { peach = "#1B0D03" }
 
 local hexCache = {}
 local function Hex(s)
@@ -56,6 +61,9 @@ end
 
 -- Token -> r, g, b, a
 function Theme.Color(token)
+  if token == "onAccent" and ON_ACCENT[Theme.Accent()] then
+    local r, g, b = Hex(ON_ACCENT[Theme.Accent()]) return r, g, b, 1
+  end
   local hx = SCHEMES[Theme.Scheme()][token] or FIXED[token]
   if hx then local r, g, b = Hex(hx) return r, g, b, 1 end
   if token == "accent" then local r, g, b = Hex(ACCENTS[Theme.Accent()]) return r, g, b, 1 end

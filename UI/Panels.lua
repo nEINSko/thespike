@@ -88,8 +88,10 @@ function UI.ProfSideItems(withAll)
   for _, prof in ipairs(ns.BuildProfessionIndex()) do
     local on = 0
     for _, it in ipairs(prof.list) do if UI.IsOnlineEntry(it.entry) == true then on = on + 1 end end
+    local ic = icons[prof.name]
+    if not ic then for _, it in ipairs(prof.list) do if it.raw and icons[it.raw] then ic = icons[it.raw] break end end end
     items[#items + 1] = {
-      key = prof.name, label = prof.name, online = on, total = #prof.list, icon = icons[prof.name] and { file = icons[prof.name] } or nil,
+      key = prof.name, label = prof.name, online = on, total = #prof.list, icon = ic and { file = ic } or nil,
       sub = string.format(L.SIDE_CRAFTERS, #prof.list) .. (on > 0 and ("  |cff33ff33" .. on .. " " .. L.ONLINE .. "|r") or ""),
     }
   end

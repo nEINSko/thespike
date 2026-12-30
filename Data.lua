@@ -7,14 +7,14 @@ ns = ns or {}
 -- Einstellungen (additiv zur DB, DB_VERSION bleibt 1): Fensterposition, Minimap-Button.
 function ns.Settings()
   local db = ns.DB()
-  if not db then return { minimap = { angle = 215 }, scheme = "night", accent = "gold" } end -- noch nicht geladen: Wegwerf-Tabelle
+  if not db then return { minimap = { angle = 215 }, scheme = "earth", accent = "peach" } end -- noch nicht geladen: Wegwerf-Tabelle
   db.settings = db.settings or {}
   local s = db.settings
   s.minimap = s.minimap or {}
   if s.minimap.angle == nil then s.minimap.angle = 215 end
-  -- Stil "Modern": Standard Nacht + Gold (nur dieser Stil; der Fensterstil selbst bleibt wie gewählt)
-  if s.scheme ~= "dusk" and s.scheme ~= "night" then s.scheme = "night" end
-  if s.accent ~= "blue" and s.accent ~= "gold" then s.accent = "gold" end
+  -- Stil "Modern": Standard Erde + Pfirsich (gilt nur ohne gespeicherte Wahl; gespeichertes Nacht/Dusk/Gold/Blau bleibt)
+  if s.scheme ~= "earth" and s.scheme ~= "dusk" and s.scheme ~= "night" then s.scheme = "earth" end
+  if s.accent ~= "peach" and s.accent ~= "blue" and s.accent ~= "gold" then s.accent = "peach" end
   return s
 end
 
@@ -73,14 +73,69 @@ local function ProfSkill(c, profName)
   return 0, 0
 end
 
--- Beruf -> Liste der Chars: { {name=, list={ {entry=, skill=, max=}, ... }}, ... } (Berufe alphabetisch, Skill absteigend)
+-- ---------------------------------------------------------------- Berufsnamen (0.12.0)
+-- Nur Anzeige und Index: deutsche und englische Namen eines Berufs werden zu einem Anzeigenamen
+-- (und einem Icon) zusammengeführt. Sync-Format und gespeicherte Daten bleiben unverändert.
+-- { Anzeigename, Icon-Datei, englischer Name }
+local PROF_TABLE = {
+  { "Alchemie", "prof-alchemie", "Alchemy" },
+  { "Schmiedekunst", "prof-schmieden", "Blacksmithing" },
+  { "Verzauberkunst", "prof-verzauberung", "Enchanting" },
+  { "Ingenieurskunst", "prof-ingenieur", "Engineering" },
+  { "Kräuterkunde", "prof-kraeuter", "Herbalism" },
+  { "Lederverarbeitung", "prof-lederer", "Leatherworking" },
+  { "Bergbau", "prof-bergbau", "Mining" },
+  { "Kürschnerei", "prof-kuerschner", "Skinning" },
+  { "Schneiderei", "prof-schneider", "Tailoring" },
+  { "Kochkunst", "prof-kochen", "Cooking" },
+  { "Erste Hilfe", "prof-erste-hilfe", "First Aid" },
+  { "Angeln", "prof-angeln", "Fishing" },
+}
+local PROF_BY_KEY = {}
+do
+  -- Ladereihenfolge: Data.lua kommt vor Scan.lua (ns.MatchKey); die Tabellennamen sind schon Grundformen
+  local function mk(n) return (ns.MatchKey and ns.MatchKey(n) or tostring(n):lower():gsub("[^%w]", "")) end
+  for _, p in ipairs(PROF_TABLE) do
+    local rec = { display = p[1], icon = p[2], key = mk(p[1]) }
+    PROF_BY_KEY[rec.key] = rec
+    PROF_BY_KEY[mk(p[3])] = rec
+  end
+  -- weitere Schreibweisen der deutschen Klassik-Clients
+  for alias, disp in pairs({ Alchimie = "Alchemie", Kochen = "Kochkunst", Schmieden = "Schmiedekunst" }) do
+    PROF_BY_KEY[mk(alias)] = PROF_BY_KEY[mk(disp)]
+  end
+end
+
+-- Berufsname -> Vergleichsschlüssel (deutsch/englisch gleich), Anzeigename, Icon-Name (nil = unbekannt)
+function ns.ProfKey(name)
+  local k = ns.MatchKey and ns.MatchKey(name) or tostring(name):lower()
+  local rec = PROF_BY_KEY[k]
+  return rec and rec.key or k
+end
+function ns.ProfDisplay(name)
+  local rec = PROF_BY_KEY[ns.MatchKey and ns.MatchKey(name) or tostring(name):lower()]
+  return rec and rec.display or tostring(name)
+end
+function ns.ProfIconName(name)
+  local rec = PROF_BY_KEY[ns.MatchKey and ns.MatchKey(name) or tostring(name):lower()]
+  return rec and rec.icon or nil
+end
+
+-- Beruf -> Liste der Chars: { {name=, list={ {entry=, skill=, max=, raw=}, ... }}, ... } (Berufe alphabetisch, Skill absteigend)
+-- name ist der normalisierte Anzeigename; raw der gespeicherte Name des Chars.
 function ns.BuildProfessionIndex()
-  local byProf = {}
+  local byProf, seen = {}, {}
   for _, e in ipairs(ns.GetAllChars()) do
     for _, p in ipairs(e.c.professions or {}) do
       if p.name then
-        byProf[p.name] = byProf[p.name] or {}
-        table.insert(byProf[p.name], { entry = e, skill = p.skill or 0, max = p.max or 0 })
+        local name = ns.ProfDisplay(p.name)
+        byProf[name] = byProf[name] or {}
+        -- derselbe Char mit beiden Namen (englisch + deutsch) zählt nur einmal
+        local sk = name .. "\1" .. e.key
+        if not seen[sk] then
+          seen[sk] = true
+          table.insert(byProf[name], { entry = e, skill = p.skill or 0, max = p.max or 0, raw = p.name })
+        end
       end
     end
   end
@@ -100,9 +155,10 @@ end
 function ns.BuildRecipeIndex()
   local groups, out = {}, {}
   for _, e in ipairs(ns.GetAllChars()) do
-    for profName, recipes in pairs(e.c.recipes or {}) do
+    for profRaw, recipes in pairs(e.c.recipes or {}) do
       if type(recipes) == "table" then
-        local skill, max = ProfSkill(e.c, profName)
+        local skill, max = ProfSkill(e.c, profRaw)
+        local profName = ns.ProfDisplay(profRaw) -- deutsch/englisch zusammengeführt (nur Anzeige)
         for id, name in pairs(recipes) do
           if type(name) == "string" then
             local gk = profName .. "\1" .. name

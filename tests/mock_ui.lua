@@ -175,7 +175,7 @@ local toc = {}
 for line in io.lines(ROOT .. "/" .. TOC) do
   if line:match("%.lua%s*$") then toc[#toc + 1] = (line:gsub("\\", "/"):gsub("%s+$", "")) end
 end
-check(#toc == 30, "TOC hat 30 Lua-Dateien, hat " .. #toc)
+check(#toc == 32, "TOC hat 32 Lua-Dateien, hat " .. #toc)
 
 local ns = {}
 for _, rel in ipairs(toc) do local ok, err = pcall(loadfile_, rel, ns) check(ok, "laden " .. rel .. ": " .. tostring(err)) end
@@ -1427,8 +1427,8 @@ do
   check(rt2.side.items[1].key == "all", "Rezepte-Tab: Filter 'Alle Berufe' bleibt")
   -- Fensterbreiten ohne Fehler
   for _, wpx in ipairs({ 600, 860, 1300 }) do pt.Layout(wpx) end
-  pt.side.Select("Kochen")
-  check(pt.curProf == "Kochen" and pt.pv:IsShown(), "Seitenleistenklick öffnet Berufsansicht")
+  pt.side.Select("Kochkunst")
+  check(pt.curProf == "Kochkunst" and pt.pv:IsShown(), "Seitenleistenklick öffnet Berufsansicht")
   pt.side.Select("Schneiderei")
 
   -- Handwerker: Online zuerst, Punkt, Skill/Max
