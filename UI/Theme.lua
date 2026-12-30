@@ -230,7 +230,7 @@ end
 
 -- ---------------------------------------------------------------- Glyphen und Kapseln
 -- Glyph als Textur; scheitert das Laden, steht ein ASCII-Zeichen da (nie ein leeres Quadrat).
-local FALLBACK = { check = "v", close = "x", plus = "+", search = "?", reset = "o", dot = "*",
+local FALLBACK = { check = "v", close = "x", plus = "+", minus = "-", search = "?", reset = "o", dot = "*",
   ["chevron-down"] = "v", ["chevron-up"] = "^", ["chevron-right"] = ">", ["chevron-left"] = "<",
   gear = "*", eye = "o", users = "*", book = "=", note = "=", hammer = "*" }
 

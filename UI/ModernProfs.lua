@@ -217,7 +217,8 @@ function UI.ModernDetail(parent)
   d.addList:Hide()
   W.Tip(d.addList, L.PLAN_ADD_BTN, function()
     local n = d.current and ns.Plan and ns.Plan.Qty(d.current.id) or 0
-    return n > 0 and string.format(L.PLAN_ADD_TIP_N, n) or L.PLAN_ADD_TIP
+    local nm = ns.Plan and ns.Plan.ActiveName() or ""
+    return n > 0 and string.format(L.PLAN_ADD_TO_N, nm, n) or string.format(L.PLAN_ADD_TO, nm)
   end)
   function d.RefreshAdd()
     local g = d.current

@@ -4,6 +4,10 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.14.0", date = "30.12.2026", items = {
+    "Neu: Einkaufslisten mit Namen, z. B. eine pro Raid. Wechseln und kopieren.",
+    "Echtes Minus in der Einkaufsliste. Eine Liste fasst nun 40 Rezepte.",
+  } },
   { version = "0.13.1", date = "30.12.2026", items = {
     "Einkaufsliste: Menge tippen, Bank-Stand und Hinweise sind jetzt zuverlässiger.",
   } },

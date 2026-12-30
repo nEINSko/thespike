@@ -10,7 +10,7 @@ local Guard = UI.Guard
 
 -- 0.13.1: Fenster 920 px, Inhalt 688 px. Links 260, Abstand 12, rechts 416; die Zutatenspalten (Mindestbreiten) passen
 -- zusammen mit Icon-Rand (24 + 16) in die rechte Spalte: 328 + 40 <= 416.
-local LEFT_W, ROW_H, PLAN_ROW_H, MAX_HITS = 260, 28, 40, 60
+local LEFT_W, ROW_H, PLAN_ROW_H, MAX_HITS, BAR_H = 260, 28, 40, 60, 40
 local ITEM_COLS = { 110, 56, 56, 50, 56 } -- Mindestbreiten: Zutat, Benötigt, Taschen, Bank, Fehlt
 UI.ModernPlanMetrics = { leftW = LEFT_W, gap = 12, itemMins = ITEM_COLS }
 local CHECK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14|t"
@@ -29,10 +29,158 @@ function UI.BuildModernPlan(p)
   local tab = { search = nil, offset = 0, prows = {} }
   local Plan = ns.Plan
 
+  -- ------------------------------------------------------------ Listenleiste (0.14.0): aktive Liste wählen, Neu/Umbenennen/Duplizieren/Löschen
+  local lbar = CreateFrame("Frame", nil, p)
+  lbar:SetHeight(BAR_H - 10)
+  lbar:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
+  lbar:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, 0)
+  tab.lbar = lbar
+
+  local function Host() return (ns.Modern and ns.Modern.Peek and ns.Modern.Peek()) or p end
+  local function NavRefresh()
+    local w = ns.Modern and ns.Modern.Peek and ns.Modern.Peek()
+    if w and w.RefreshNav then w.RefreshNav() end
+  end
+
+  -- Eingabefeld im eigenen Fenster (Scrim + Box wie W.Confirm). Kein StaticPopup, keine fremden Frames.
+  function tab.Prompt(title, text, default, okLabel, onOk)
+    local host = Host()
+    local d = host.tsPlanPrompt
+    if not d then
+      d = CreateFrame("Button", nil, host)
+      d:SetAllPoints(host)
+      if d.SetFrameStrata then d:SetFrameStrata("FULLSCREEN_DIALOG") end
+      d.scrim = d:CreateTexture(nil, "BACKGROUND")
+      d.scrim:SetAllPoints(d)
+      T.Fill(d.scrim, "scrim")
+      d:SetScript("OnClick", function() end)
+      d.box = CreateFrame("Frame", nil, d)
+      d.box:SetSize(360, 176)
+      d.box:SetPoint("CENTER", d, "CENTER", 0, 0)
+      d.box.bg = d.box:CreateTexture(nil, "BACKGROUND")
+      d.box.bg:SetAllPoints(d.box)
+      T.Fill(d.box.bg, "header")
+      d.box.border = T.Border(d.box, "border")
+      d.title = T.NewText(d.box, 15, "text", "LEFT")
+      d.title:SetPoint("TOPLEFT", d.box, "TOPLEFT", 16, -16)
+      d.title:SetWidth(328)
+      d.text = T.NewText(d.box, 13, "textDim", "LEFT")
+      d.text:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -8)
+      d.text:SetWidth(328)
+      d.field = CreateFrame("Frame", nil, d.box)
+      d.field:SetSize(328, 30)
+      d.field:SetPoint("TOPLEFT", d.text, "BOTTOMLEFT", 0, -8)
+      d.field.bg = d.field:CreateTexture(nil, "BACKGROUND")
+      d.field.bg:SetAllPoints(d.field)
+      T.Fill(d.field.bg, "bg")
+      d.field.border = T.Border(d.field, "accentLine")
+      local ok, edit = pcall(CreateFrame, "EditBox", nil, d.field)
+      if not ok or not edit then edit = CreateFrame("Frame", nil, d.field) end
+      edit:SetPoint("TOPLEFT", d.field, "TOPLEFT", 8, -2)
+      edit:SetPoint("BOTTOMRIGHT", d.field, "BOTTOMRIGHT", -8, 2)
+      if edit.SetAutoFocus then edit:SetAutoFocus(false) end
+      if edit.SetMaxLetters then edit:SetMaxLetters(Plan.MAX_NAME) end
+      if edit.SetFont then pcall(edit.SetFont, edit, STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 13, "") end
+      if edit.SetTextColor then T.Ink(edit, "text") end
+      d.edit = edit
+      d.err = T.NewText(d.box, 12, "danger", "LEFT")
+      d.err:SetPoint("BOTTOMLEFT", d.box, "BOTTOMLEFT", 16, 20)
+      d.err:SetWidth(120)
+      local function Submit()
+        if not d.onOk then return end
+        local good = d.onOk(edit:GetText() or "")
+        if good == false then d.err:SetText(L.PLAN_NAME_BAD) return end
+        d:Hide()
+      end
+      d.ok = W.Button(d.box, "", 100, "primary", Submit)
+      d.ok:SetPoint("BOTTOMRIGHT", d.box, "BOTTOMRIGHT", -16, 16)
+      d.cancel = W.Button(d.box, "", 100, "ghost", function() d:Hide() end)
+      d.cancel:SetPoint("RIGHT", d.ok, "LEFT", -8, 0)
+      edit:SetScript("OnEnterPressed", Guard(Submit))
+      edit:SetScript("OnEscapePressed", Guard(function() d:Hide() end))
+      d:SetScript("OnHide", function() if edit.ClearFocus then pcall(edit.ClearFocus, edit) end end)
+      host.tsPlanPrompt = d
+    end
+    d.title:SetText(title or "")
+    d.text:SetText(text or "")
+    d.err:SetText("")
+    d.ok.SetLabel(okLabel or "OK")
+    d.cancel.SetLabel(L.MD_CANCEL)
+    d.onOk = onOk
+    d.edit:SetText(default or "")
+    d:Show()
+    if d.edit.SetFocus then pcall(d.edit.SetFocus, d.edit) end
+    if d.edit.HighlightText then pcall(d.edit.HighlightText, d.edit) end
+    tab.promptFrame = d
+    return d
+  end
+
+  -- Auswahl der aktiven Liste (Popup-Menü aus Widgets.lua)
+  tab.pick = W.Button(lbar, "", 210, "default", function(self)
+    tab.DropFocus()
+    local items = {}
+    for _, e in ipairs(Plan.Lists()) do items[#items + 1] = { key = e.id, label = e.name .. "  (" .. e.count .. ")" } end
+    W.Menu(self, items, Plan.ActiveId(), function(id)
+      if Plan.SetActive(id) then tab.offset = 0 tab.Redraw() NavRefresh() end
+    end)
+  end)
+  tab.pick:SetPoint("TOPLEFT", lbar, "TOPLEFT", 0, 0)
+  tab.pick.text:Hide()
+  tab.pick.label = T.NewText(tab.pick, 13, "text", "LEFT")
+  tab.pick.label:SetPoint("LEFT", tab.pick, "LEFT", 10, 0)
+  tab.pick.label:SetWidth(166)
+  tab.pick.chev = T.Glyph(tab.pick, "chevron-down", 14, "textDim")
+  tab.pick.chev:SetPoint("RIGHT", tab.pick, "RIGHT", -8, 0)
+  W.Tip(tab.pick, nil, L.PLAN_PICK_TIP)
+
+  tab.bNew = W.Button(lbar, L.PLAN_NEW, 64, "default", function()
+    tab.DropFocus()
+    if Plan.ListCount() >= Plan.MAX_LISTS then tab.note:SetText(L.PLAN_LISTS_FULL) return end
+    tab.Prompt(L.PLAN_NEW_TITLE, L.PLAN_NAME_ASK, "", L.PLAN_CREATE, function(name)
+      local ok = Plan.NewList(name)
+      if not ok then return false end
+      tab.offset = 0 tab.Redraw() NavRefresh()
+    end)
+  end)
+  tab.bNew:SetPoint("LEFT", tab.pick, "RIGHT", 8, 0)
+  tab.bRen = W.Button(lbar, L.PLAN_RENAME, 100, "default", function()
+    tab.DropFocus()
+    tab.Prompt(L.PLAN_REN_TITLE, L.PLAN_NAME_ASK, Plan.ActiveName(), L.PLAN_SAVE, function(name)
+      local ok = Plan.Rename(name)
+      if not ok then return false end
+      tab.Redraw()
+    end)
+  end)
+  tab.bRen:SetPoint("LEFT", tab.bNew, "RIGHT", 6, 0)
+  tab.bDup = W.Button(lbar, L.PLAN_DUP, 104, "default", function()
+    tab.DropFocus()
+    local ok, why = Plan.Duplicate()
+    tab.offset = 0 tab.Redraw() NavRefresh()
+    if not ok then tab.note:SetText(why == "limit" and L.PLAN_LISTS_FULL or L.PLAN_ADD_FAIL) end
+  end)
+  tab.bDup:SetPoint("LEFT", tab.bRen, "RIGHT", 6, 0)
+  W.Tip(tab.bDup, nil, L.PLAN_DUP_TIP)
+  tab.bDel = W.Button(lbar, L.PLAN_DEL, 80, "default", function()
+    tab.DropFocus()
+    if Plan.ListCount() <= 1 then tab.note:SetText(L.PLAN_DEL_LAST) return end
+    W.Confirm(Host(), L.PLAN_DEL_TITLE, string.format(L.PLAN_DEL_ASK, Plan.ActiveName(), Plan.Count()), L.PLAN_DEL, L.MD_CANCEL, function()
+      tab.DropFocus()
+      Plan.DeleteActive() tab.offset = 0 tab.Redraw() NavRefresh()
+    end)
+  end)
+  tab.bDel:SetPoint("LEFT", tab.bDup, "RIGHT", 6, 0)
+
+  function tab.RenderLists()
+    tab.pick.label:SetText(Plan.ActiveName())
+    tab.bDel.SetEnabled(Plan.ListCount() > 1)
+    tab.bNew.SetEnabled(Plan.ListCount() < Plan.MAX_LISTS)
+    tab.bDup.SetEnabled(Plan.ListCount() < Plan.MAX_LISTS)
+  end
+
   -- ------------------------------------------------------------ linke Spalte
   local left = CreateFrame("Frame", nil, p)
   left:SetWidth(LEFT_W)
-  left:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
+  left:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -BAR_H)
   left:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 0)
   tab.left = left
 
@@ -81,7 +229,7 @@ function UI.BuildModernPlan(p)
     r.sub = T.NewText(r, 11, "textMuted", "LEFT")
     r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -1)
     r.sub:SetPoint("RIGHT", r, "RIGHT", -130, 0)
-    r.minus = W.IconButton(r, "chevron-left", 22, function()
+    r.minus = W.IconButton(r, "minus", 22, function()
       tab.DropFocus()
       if r.id then Plan.SetQty(r.id, Plan.Qty(r.id) - 1) tab.Redraw() end
     end)
@@ -293,7 +441,7 @@ function UI.BuildModernPlan(p)
     local maxO = math.max(0, n - vis)
     if tab.offset > maxO then tab.offset = maxO end
     tab.lastQ = nil
-    tab.head:SetText(string.format(L.PLAN_LIST_HEAD, n, 100))
+    tab.head:SetText(n >= Plan.MAX_RECIPES and Col("warning", L.PLAN_FULL) or string.format(L.PLAN_LIST_HEAD, n, Plan.MAX_RECIPES))
     tab.emptyL:SetShown(n == 0)
     tab.emptyL:SetText(L.PLAN_EMPTY)
     local bad = {}
@@ -368,6 +516,7 @@ function UI.BuildModernPlan(p)
     local r = Plan.Compute()
     r.hasBank = Plan.BankData() ~= nil
     tab.last = r
+    tab.RenderLists()
     tab.RenderLeft()
     tab.RenderRight()
   end
@@ -379,9 +528,12 @@ function UI.BuildModernPlan(p)
     Plan.Open(OnPlanEvent)
     tab.Redraw()
   end
-  function tab.Leave() pcall(tab.DropFocus) Plan.Close() end
+  function tab.Leave()
+    pcall(tab.DropFocus) pcall(Plan.Close) pcall(W.CloseMenu)
+    if tab.promptFrame then pcall(tab.promptFrame.Hide, tab.promptFrame) end
+  end
 
-  p:SetScript("OnHide", function() pcall(tab.DropFocus) pcall(Plan.Close) end)
+  p:SetScript("OnHide", function() pcall(tab.DropFocus) pcall(Plan.Close) pcall(W.CloseMenu) if tab.promptFrame then pcall(tab.promptFrame.Hide, tab.promptFrame) end end)
 
   function tab.Layout()
     tab.items.Layout()

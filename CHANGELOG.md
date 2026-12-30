@@ -1,5 +1,9 @@
 # Patchnotes
 
+## 0.14.0 (30.12.2026)
+- Neu: Einkaufslisten mit Namen, z. B. eine pro Raid. Wechseln und kopieren.
+- Echtes Minus in der Einkaufsliste. Eine Liste fasst nun 40 Rezepte.
+
 ## 0.13.1 (30.12.2026)
 - Einkaufsliste: Menge tippen, Bank-Stand und Hinweise sind jetzt zuverlässiger.
 

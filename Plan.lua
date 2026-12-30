@@ -1,6 +1,7 @@
 -- The Spike / Plan.lua
 -- v0.13.0: Einkaufsliste (Rezept-Planer). Reine Daten und Logik, die Oberfläche steht in UI/ModernPlan.lua.
--- Liste: db.plan = { { id = recipeID, name, prof, qty (1-999) }, ... }, höchstens 100 Rezepte, pro Account.
+-- Listen (0.14.0): db.plans = { order, lists = { [id] = { name, items = { { id = recipeID, name, prof, qty (1-999) }, ... }, updated } },
+--   active }, höchstens 20 Listen mit je 40 Rezepten, pro Account. Die alte Liste db.plan wird einmal als "Meine Liste" übernommen.
 -- Zutaten: C_TradeSkillUI.GetRecipeSchematic(recipeID, false).reagentSlotSchematics[i] mit quantityRequired und
 --   reagents[1].itemID (Feldnamen aus Reagents.lua / Messung 0.8.1). Je Slot zählt das erste Reagens.
 -- Besitz: C_Item.GetItemCount(itemID) (Taschen). Bank: Zahlen vom letzten Öffnen der Bank (db.bank[Char] = { at, items }),
@@ -15,7 +16,8 @@ local L = ns.L
 local Plan = {}
 ns.Plan = Plan
 
-local MAX_RECIPES, MAX_QTY = 100, 999
+local MAX_RECIPES, MAX_QTY = 40, 999              -- 0.14.0: 40 Rezepte je Liste (vorher 100)
+local MAX_LISTS, MAX_NAME, HARD_MAX = 20, 30, 100  -- HARD_MAX: Notgrenze beim Reparieren alter, längere Listen bleiben bis 100 erhalten
 local MAX_REQ, NAME_TRIES, REQ_GAP = 20, 3, 20   -- Namen nachladen: je Lauf höchstens 20, je Item 3 Versuche, 20 s Abstand
 local BAG_GAP, NAME_GAP = 2, 1                    -- Neuzeichnen: Taschen höchstens alle 2 s, Namen alle 1 s
 local BANK_MAX_IDS, BANK_MAX_SLOTS = 800, 150
@@ -25,7 +27,7 @@ local EV_BAG, EV_INFO = "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED"
 local st = {
   open = false, cb = nil, sch = {}, names = {}, icons = {}, req = {}, wanted = {},
   bankOpen = false, lastErr = nil, lastBag = -1000, lastNames = -1000, pendBag = false, pendNames = false, acc = 0,
-  cleanFor = nil, nameReqs = 0, last = nil, bagOn = false, infoOn = false,
+  cleanFor = nil, migrated = false, nameReqs = 0, last = nil, bagOn = false, infoOn = false,
 }
 local SyncEvents -- unten definiert: meldet BAG_UPDATE_DELAYED/GET_ITEM_INFO_RECEIVED nach Bedarf an/ab
 
@@ -52,32 +54,155 @@ local function Fail(text)
   if ns.Log then pcall(ns.Log, "WARN", "Einkaufsliste: " .. text) end
 end
 
--- ---------------------------------------------------------------- Liste (db.plan)
-local function Store()
-  local db = ns.DB and ns.DB()
-  if not db then return nil end
-  if type(db.plan) ~= "table" then db.plan = {} end
-  if st.cleanFor ~= db then
-    st.cleanFor = db
-    local plan, seen, keep = db.plan, {}, {}
-    for i = 1, #plan do -- von vorn: der erste von doppelten Einträgen bleibt
-      local e = plan[i]
-      local id = type(e) == "table" and Num(tonumber(e.id)) or nil
-      if id and id >= 1 and not seen[math.floor(id)] and #keep < MAX_RECIPES then
-        id = math.floor(id)
-        seen[id] = true
-        e.id = id
-        e.qty = Clamp(Num(tonumber(e.qty)) or 1)
-        if type(e.name) ~= "string" or e.name == "" then e.name = "Rezept " .. e.id end
-        if type(e.prof) ~= "string" then e.prof = "" end
-        keep[#keep + 1] = e
+-- ---------------------------------------------------------------- Listen (db.plans, 0.14.0)
+-- db.plans = { order = { id, ... }, lists = { [id] = { name, items = { {id, name, prof, qty}, ... }, updated } },
+--   active = id, migrated = true/nil }. Die alte Liste db.plan wird einmal als "Meine Liste" kopiert und danach nie
+--   wieder geschrieben (bleibt bis zur nächsten Version unverändert liegen).
+local function CountChars(s) return select(2, s:gsub("[^\128-\191]", "")) end
+
+-- Schneidet nach n Zeichen (UTF-8: nie mitten in einem Zeichen)
+local function CutChars(s, n)
+  local count, i, len = 0, 1, #s
+  while i <= len do
+    if count >= n then return s:sub(1, i - 1) end
+    local b = s:byte(i)
+    count = count + 1
+    i = i + (b >= 240 and 4 or b >= 224 and 3 or b >= 192 and 2 or 1)
+  end
+  return s
+end
+
+-- Name säubern: Farb-/Link-/Textur-Codes und alle übrigen "|" weg, Steuerzeichen zu Leerzeichen, trimmen,
+-- auf 30 Zeichen kürzen. nil, wenn nichts übrig bleibt.
+local function CleanName(s)
+  if type(s) ~= "string" or IsSecret(s) then return nil end
+  s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+  s = s:gsub("|H.-|h", ""):gsub("|h", ""):gsub("|T.-|t", ""):gsub("|K.-|k", "")
+  s = s:gsub("|", ""):gsub("%c", " "):gsub("%s+", " ")
+  s = CutChars(s:match("^%s*(.-)%s*$"), MAX_NAME):match("^%s*(.-)%s*$")
+  if s == "" then return nil end
+  return s
+end
+
+-- taken(name) -> true, wenn der Name (ohne Beachtung der Groß-/Kleinschreibung) schon vergeben ist
+local function UniqueName(taken, name)
+  if not taken(name) then return name end
+  local cand = name
+  for i = 2, 200 do
+    local suf = " (" .. i .. ")"
+    cand = CutChars(name, MAX_NAME - CountChars(suf)):match("^(.-)%s*$") .. suf
+    if not taken(cand) then return cand end
+  end
+  return cand
+end
+
+local function Now() return time and time() or 0 end
+
+-- Rezepte einer Liste prüfen: Kopien, doppelte IDs weg (der erste bleibt), Menge 1-999, Name/Beruf ersetzen.
+-- Die Obergrenze 40 wird hier NICHT erzwungen (bestehende längere Listen bleiben erhalten); nur eine
+-- Notgrenze von 100 (die alte Grenze) schützt vor absurd großen gespeicherten Listen.
+local function CleanItems(src)
+  local keep, seen = {}, {}
+  if type(src) ~= "table" then return keep end
+  for i = 1, #src do
+    local e = src[i]
+    local id = type(e) == "table" and Num(tonumber(e.id)) or nil
+    if id and id >= 1 and not seen[math.floor(id)] and #keep < HARD_MAX then
+      id = math.floor(id)
+      seen[id] = true
+      local nm = e.name
+      if type(nm) ~= "string" or nm == "" or IsSecret(nm) then nm = "Rezept " .. id end
+      local pf = e.prof
+      if type(pf) ~= "string" or IsSecret(pf) then pf = "" end
+      keep[#keep + 1] = { id = id, name = nm, prof = pf, qty = Clamp(Num(tonumber(e.qty)) or 1) }
+    end
+  end
+  return keep
+end
+
+-- Komplette Prüfung/Reparatur von db.plans (und einmalige Übernahme von db.plan).
+local function Ensure(db)
+  local P = type(db.plans) == "table" and db.plans or {}
+  local src = type(P.lists) == "table" and P.lists or {}
+  local lists, ids = {}, {}
+  for k, v in pairs(src) do
+    local id = Num(tonumber(k))
+    if id and id >= 1 and type(v) == "table" then
+      id = math.floor(id)
+      if not lists[id] or type(k) == "number" then
+        if not lists[id] then ids[#ids + 1] = id end
+        lists[id] = v
       end
     end
-    for i = #plan, 1, -1 do plan[i] = nil end
-    for i, e in ipairs(keep) do plan[i] = e end
   end
-  return db.plan, db
+  table.sort(ids)
+  local order, used = {}, {}
+  if type(P.order) == "table" then
+    for i = 1, #P.order do
+      local id = Num(tonumber(P.order[i]))
+      id = id and math.floor(id)
+      if id and lists[id] and not used[id] then used[id] = true order[#order + 1] = id end
+    end
+  end
+  for _, id in ipairs(ids) do if not used[id] then used[id] = true order[#order + 1] = id end end
+
+  local out, names, migrated = {}, {}, false
+  local function taken(n) return names[n:lower()] end
+  for _, id in ipairs(order) do
+    local l = lists[id]
+    local nm = UniqueName(taken, CleanName(l.name) or ("Liste " .. id))
+    names[nm:lower()] = true
+    out[id] = { name = nm, items = CleanItems(l.items), updated = Num(tonumber(l.updated)) or 0 }
+  end
+  if #order == 0 then -- keine gültige Liste: die alte Liste db.plan als "Meine Liste" übernehmen (oder leer anlegen)
+    migrated = type(db.plan) == "table"
+    out[1] = { name = L.PLAN_DEFAULT_NAME, items = CleanItems(db.plan), updated = Now() }
+    order[1] = 1
+  end
+  local act = Num(tonumber(P.active))
+  act = act and math.floor(act)
+  if not (act and out[act]) then act = order[1] end
+  db.plans = { order = order, lists = out, active = act, migrated = (P.migrated == true) or migrated or nil }
+  st.migrated = st.migrated or migrated
+  return db.plans
 end
+
+local function Healthy(P)
+  if type(P) ~= "table" or type(P.lists) ~= "table" or type(P.order) ~= "table" or #P.order == 0 then return false end
+  local seen = 0
+  for i = 1, #P.order do
+    local id = P.order[i]
+    local l = type(id) == "number" and P.lists[id]
+    if type(l) ~= "table" or type(l.name) ~= "string" or type(l.items) ~= "table" then return false end
+    seen = seen + 1
+  end
+  local n = 0
+  for _ in pairs(P.lists) do n = n + 1 end
+  return n == seen and type(P.active) == "number" and P.lists[P.active] ~= nil
+end
+
+-- Rückgabe: db.plans, db (nil bei fehlender DB)
+local function Plans()
+  local db = ns.DB and ns.DB()
+  if not db then return nil end
+  if st.cleanFor ~= db or not Healthy(db.plans) then
+    st.cleanFor = db
+    Ensure(db)
+  end
+  return db.plans, db
+end
+
+-- Aktive Liste: Rezepte, Liste, db.plans
+local function Store()
+  local P = Plans()
+  if not P then return nil end
+  local l = P.lists[P.active]
+  return l.items, l, P
+end
+
+local function Touch(l) if l then l.updated = Now() end end
+
+Plan.MAX_RECIPES, Plan.MAX_LISTS, Plan.MAX_NAME = MAX_RECIPES, MAX_LISTS, MAX_NAME
 
 function Plan.List() return (Store()) or {} end
 function Plan.Count() local p = Store() return p and #p or 0 end
@@ -92,8 +217,9 @@ end
 function Plan.Qty(id) local e = Plan.Find(id) return e and e.qty or 0 end
 
 -- g = Rezeptgruppe { id, name, prof }; n = Menge (Standard 1). Rückgabe: true, neue Menge | false, "full"/"arg"/"db"
+-- Voll (>= 40 Rezepte, auch bei älteren, längeren Listen): kein neues Rezept; vorhandene dürfen weiter erhöht werden.
 function Plan.Add(g, n)
-  local plan = Store()
+  local plan, l = Store()
   if not plan then return false, "db" end
   if type(g) ~= "table" then return false, "arg" end
   local id = Num(tonumber(g.id))
@@ -103,10 +229,12 @@ function Plan.Add(g, n)
   local e = Plan.Find(id)
   if e then
     e.qty = Clamp(e.qty + n)
+    Touch(l)
     return true, e.qty
   end
   if #plan >= MAX_RECIPES then return false, "full" end
   plan[#plan + 1] = { id = id, name = Str(g.name) or ("Rezept " .. id), prof = Str(g.prof) or "", qty = n }
+  Touch(l)
   return true, n
 end
 
@@ -115,24 +243,121 @@ function Plan.SetQty(id, q)
   q = Num(tonumber(q))
   if not e or not q then return nil end
   e.qty = Clamp(q)
+  Touch(select(2, Store()))
   return e.qty
 end
 
 function Plan.Remove(id)
-  local plan = Store()
+  local plan, l = Store()
   if not plan then return false end
   for i, e in ipairs(plan) do
-    if e.id == id then table.remove(plan, i) return true end
+    if e.id == id then table.remove(plan, i) Touch(l) return true end
   end
   return false
 end
 
 function Plan.Clear()
-  local plan = Store()
+  local plan, l = Store()
   if not plan then return 0 end
   local n = #plan
   for i = n, 1, -1 do plan[i] = nil end
+  Touch(l)
   return n
+end
+
+-- ---- benannte Listen
+-- Liste der Listen in Anzeigereihenfolge: { { id, name, count, active }, ... }
+function Plan.Lists()
+  local P = Plans()
+  local out = {}
+  if not P then return out end
+  for _, id in ipairs(P.order) do
+    local l = P.lists[id]
+    out[#out + 1] = { id = id, name = l.name, count = #l.items, active = id == P.active }
+  end
+  return out
+end
+
+function Plan.ActiveId() local P = Plans() return P and P.active or nil end
+function Plan.ActiveName() local _, l = Store() return l and l.name or "" end
+function Plan.ListCount() local P = Plans() return P and #P.order or 0 end
+
+function Plan.SetActive(id)
+  local P = Plans()
+  id = Num(tonumber(id))
+  if not P or not id or not P.lists[math.floor(id)] then return false end
+  P.active = math.floor(id)
+  return true
+end
+
+local function NameTaken(P, selfId)
+  return function(n)
+    local ln = n:lower()
+    for id, l in pairs(P.lists) do if id ~= selfId and l.name:lower() == ln then return true end end
+    return false
+  end
+end
+
+local function NextId(P)
+  local m = 0
+  for id in pairs(P.lists) do if id > m then m = id end end
+  return m + 1
+end
+
+local function AddList(P, name, items)
+  local id = NextId(P)
+  P.lists[id] = { name = name, items = items, updated = Now() }
+  P.order[#P.order + 1] = id
+  P.active = id
+  return id
+end
+
+-- Neue leere Liste (wird aktiv). Rückgabe: true, id, Name | false, "limit"/"name"/"db"
+function Plan.NewList(name)
+  local P = Plans()
+  if not P then return false, "db" end
+  if #P.order >= MAX_LISTS then return false, "limit" end
+  local clean = CleanName(name)
+  if not clean then return false, "name" end
+  local nm = UniqueName(NameTaken(P), clean)
+  return true, AddList(P, nm, {}), nm
+end
+
+-- Aktive Liste umbenennen. Rückgabe: true, Name | false, "name"/"db"
+function Plan.Rename(name)
+  local P = Plans()
+  if not P then return false, "db" end
+  local clean = CleanName(name)
+  if not clean then return false, "name" end
+  local l = P.lists[P.active]
+  l.name = UniqueName(NameTaken(P, P.active), clean)
+  Touch(l)
+  return true, l.name
+end
+
+-- Aktive Liste kopieren ("<Name> (2)"); die Kopie wird aktiv. Rückgabe: true, id, Name | false, "limit"/"db"
+function Plan.Duplicate()
+  local P = Plans()
+  if not P then return false, "db" end
+  if #P.order >= MAX_LISTS then return false, "limit" end
+  local src = P.lists[P.active]
+  local nm = UniqueName(NameTaken(P), src.name)
+  return true, AddList(P, nm, CleanItems(src.items)), nm
+end
+
+-- Aktive Liste löschen; die Nachbarliste (die folgende, sonst die vorige) wird aktiv. Die letzte Liste bleibt.
+-- Rückgabe: true, neue aktive id | false, "last"/"db"
+function Plan.DeleteActive()
+  local P = Plans()
+  if not P then return false, "db" end
+  if #P.order <= 1 then return false, "last" end
+  local pos
+  for i, id in ipairs(P.order) do if id == P.active then pos = i end end
+  pos = pos or 1
+  P.lists[P.active] = nil
+  table.remove(P.order, pos)
+  P.active = P.order[math.min(pos, #P.order)]
+  return true, P.active
 end
 
 -- Bank mitzählen (Standard ja)
@@ -396,7 +621,7 @@ end
 -- ---------------------------------------------------------------- Export als Text
 function Plan.Export()
   local r = Plan.Compute(true)
-  local lines = { L.PLAN_X_TITLE }
+  local lines = { Plan.ActiveName() .. " – " .. L.PLAN_X_TITLE }
   local parts = {}
   for i, rr in ipairs(r.recipes) do
     if i > EXPORT_RECIPES then parts[#parts + 1] = string.format(L.PLAN_X_MORE_R, #r.recipes - EXPORT_RECIPES) break end
@@ -519,6 +744,16 @@ function Plan.IsOpen() return st.open end
 -- ---------------------------------------------------------------- Debug-Log
 function ns.PlanLines()
   local out = {}
+  local okL, P = pcall(Plans)
+  if okL and P then
+    local counts = {}
+    for _, id in ipairs(P.order) do counts[#counts + 1] = tostring(#P.lists[id].items) end
+    out[#out + 1] = "Listen: " .. #P.order .. " (höchstens " .. MAX_LISTS .. ") | aktive Liste: Nr. " .. tostring(P.active)
+      .. " | Rezepte je Liste: " .. table.concat(counts, ", ") .. " (höchstens " .. MAX_RECIPES .. ")"
+    out[#out + 1] = "Übernahme der alten Liste: " .. ((st.migrated or P.migrated) and "ja" or "nein")
+  else
+    out[#out + 1] = "Listen nicht lesbar: " .. ShortErr(P)
+  end
   local ok, r = pcall(Plan.Compute, true)
   if ok and r then
     out[#out + 1] = "Rezepte in der Liste: " .. r.nRecipes .. " (Zutaten nicht lesbar: " .. r.unreadable .. ")"

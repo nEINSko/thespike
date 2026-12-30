@@ -117,6 +117,13 @@ def g_plus(n):
     return finish(im, n)
 
 
+def g_minus(n):
+    """0.14.0: wie das Plus (gleiche Strichstärke und Länge), nur der waagerechte Strich."""
+    im, d = canvas(n)
+    stroke(d, [(0.24, 0.50), (0.76, 0.50)], n, 0.11)
+    return finish(im, n)
+
+
 def g_reset(n):
     """Kreispfeil gegen den Uhrzeigersinn."""
     im, d = canvas(n)
@@ -243,6 +250,7 @@ GLYPHS = {
     "search": lambda: g_search(32),
     "gear": lambda: g_gear(32),
     "plus": lambda: g_plus(32),
+    "minus": lambda: g_minus(32),
     "reset": lambda: g_reset(32),
     "eye": lambda: g_eye(32),
     "users": lambda: g_users(32),

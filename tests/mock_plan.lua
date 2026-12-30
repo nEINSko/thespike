@@ -61,7 +61,7 @@ local R10 = { id = 10, name = "Leinenband", prof = "Schneiderei" }
 local R11 = { id = 11, name = "Wollstoff", prof = "Schneiderei" }
 
 -- Liste ----------------------------------------------------------------
-check(Plan.Count() == 0 and type(n.DB().plan) == "table", "Plan: leere Liste in db.plan")
+check(Plan.Count() == 0 and type(n.DB().plans) == "table" and n.DB().plans.lists[n.DB().plans.active].name == "Meine Liste", "Plan: leere Liste in db.plans (0.14.0, vorher db.plan)")
 check(select(2, Plan.Add(R10, 1)) == 1 and select(2, Plan.Add(R10, 1)) == 2, "Plan: Add erhöht Menge")
 check(Plan.SetQty(10, 5000) == 999, "Plan: Menge nach oben auf 999 begrenzt")
 check(Plan.SetQty(10, 0) == 1 and Plan.SetQty(10, -4) == 1, "Plan: Menge nach unten auf 1 begrenzt")
@@ -72,9 +72,9 @@ check(Plan.Count() == 2, "Plan: zwei Rezepte")
 check(Plan.Remove(11) and Plan.Count() == 1 and not Plan.Remove(11), "Plan: Entfernen")
 Plan.Clear()
 check(Plan.Count() == 0, "Plan: Leeren")
-for i = 1, 100 do Plan.Add({ id = 1000 + i, name = "R" .. i, prof = "x" }, 1) end
+for i = 1, 40 do Plan.Add({ id = 1000 + i, name = "R" .. i, prof = "x" }, 1) end
 local ok, why = Plan.Add({ id = 5000, name = "zu viel", prof = "x" }, 1)
-check(Plan.Count() == 100 and ok == false and why == "full", "Plan: Obergrenze 100")
+check(Plan.Count() == 40 and ok == false and why == "full", "Plan: Obergrenze 40 (0.14.0, vorher 100)")
 check(select(1, Plan.Add({ id = 1001, name = "R1", prof = "x" }, 3)) == true and Plan.Qty(1001) == 4, "Plan: vorhandenes Rezept erhöhen geht auch bei voller Liste")
 Plan.Clear()
 
@@ -364,7 +364,7 @@ bags[200] = 3
 local tx = Plan.Export()
 local l = {}
 for s in tx:gmatch("[^\n]+") do l[#l + 1] = s end
-check(l[1] == "Einkaufsliste (The Spike)" and l[2] == "Rezepte: 3x Leinenband, 10x Wollstoff", "Export: Kopfzeilen")
+check(l[1] == "Meine Liste – Einkaufsliste (The Spike)" and l[2] == "Rezepte: 3x Leinenband, 10x Wollstoff", "Export: Kopfzeilen (0.14.0: beginnt mit dem Listennamen)")
 check(l[3] == "Fehlt:" and l[4] == "Leinenstoff x16" and l[5] == "Wolle x30" and #l == 5, "Export: nach Name sortiert, ohne Fehlt=0 (Faden ist da)")
 bags[100], bags[300] = 99, 99
 check(Plan.Export():find("Nichts fehlt", 1, true), "Export: alles da")
@@ -504,7 +504,7 @@ do
   pf.search.SetText("")
   check(#pf.prows >= 1 and pf.prows[1]:IsShown(), "50+: erste Zeile sichtbar bei 100 Rezepten")
   for _ = 1, 30 do pf.wrap._scripts.OnMouseWheel(pf.wrap, -1) end
-  check(pf.offset > 0 and pf.prows[1].id == nf.DB().plan[pf.offset + 1].id, "50+: nach Scrollen zeigt Zeile 1 das passende Rezept")
+  check(pf.offset > 0 and pf.prows[1].id == nf.Plan.List()[pf.offset + 1].id, "50+: nach Scrollen zeigt Zeile 1 das passende Rezept")
   for _ = 1, 300 do pf.wrap._scripts.OnMouseWheel(pf.wrap, -1) end
   check(pf.offset <= 100, "50+: Scrollen am Ende bleibt in Grenzen")
 end
@@ -563,6 +563,246 @@ do
   check(not bw or bw.activeKey == "chars" or not bw:IsShown(), "K3: Stilwechsel blizzard -> Seite chars")
   ns3.SetStyle("modern") ns3.ShowWindow("plan") ns3.SetStyle("modern")
   check(ns3.Modern.Peek().activeKey == "plan", "K3: modern -> modern behält die Seite plan")
+end
+
+-- ================= v0.14.0: benannte Listen =================
+do
+  local function mk(pre)
+    local x = fresh(true)
+    if pre then pre(x.DB()) end
+    return x
+  end
+  -- A1: Minus-Knopf wie Plus (beide Textur-Glyphen, kein Pfeil)
+  do
+    local nm = fresh(true)
+    nm.Settings().style = "modern"
+    nm.DB().quiet = true
+    nm.GetChar(true).recipes = { Schneiderei = { [10] = "Leinenband" } }
+    nm.GetChar(true).professions = { { name = "Schneiderei", skill = 5, max = 75, icon = 1 } }
+    nm.Plan.Add({ id = 10, name = "Leinenband", prof = "Schneiderei" }, 2)
+    nm.ShowWindow("plan")
+    local wm = nm.Modern.Peek()
+    local pm for _, t in ipairs(wm.tabs) do if t.key == "plan" then pm = t.ui end end
+    local r1 = pm.prows[1]
+    check(r1 and r1.minus and r1.plus and r1.minus.glyph and r1.plus.glyph, "A1: beide Mengenknöpfe sind Glyph-Knöpfe")
+    check(r1.minus.glyph.tsGlyph == "minus" and r1.plus.glyph.tsGlyph == "plus", "A1: Minus = Glyph minus, Plus = Glyph plus (" .. tostring(r1.minus.glyph.tsGlyph) .. "/" .. tostring(r1.plus.glyph.tsGlyph) .. ")")
+    local f = assert(io.open(C.root .. "/Media/UI/minus.tga", "rb")) local d = f:read("a") f:close()
+    check(#d > 18 and #d == 4114, "A1: Media/UI/minus.tga vorhanden (" .. #d .. " Bytes)")
+    r1.minus._scripts.OnClick(r1.minus)
+    check(nm.Plan.Qty(10) == 1, "A1: Minus senkt die Menge")
+  end
+
+  -- A2: Grenze 40 + Altlisten bleiben
+  do
+    local na = mk(function(db) db.plan = {} for i = 1, 55 do db.plan[i] = { id = i, qty = 1, name = "R" .. i, prof = "x" } end end)
+    check(na.Plan.Count() == 55, "A2: Liste mit 55 Einträgen bleibt erhalten")
+    local ok, why = na.Plan.Add({ id = 9999, name = "neu", prof = "x" }, 1)
+    check(ok == false and why == "full", "A2: bei > 40 kann nichts hinzugefügt werden")
+    check(na.Plan.Add({ id = 3, name = "R3", prof = "x" }, 2) == true and na.Plan.Qty(3) == 3, "A2: vorhandenes Rezept erhöhen geht weiter")
+    for i = 55, 41, -1 do na.Plan.Remove(i) end
+    check(na.Plan.Count() == 40 and na.Plan.Add({ id = 9999, name = "neu", prof = "x" }, 1) == false, "A2: genau 40 ist voll")
+    na.Plan.Remove(40)
+    check(na.Plan.Add({ id = 9999, name = "neu", prof = "x" }, 1) == true and na.Plan.Count() == 40, "A2: unter 40 geht wieder")
+    check(na.L.PLAN_FULL == "Liste ist voll (40)", "A2: Hinweistext")
+    check(na.Plan.MAX_RECIPES == 40 and na.Plan.MAX_LISTS == 20 and na.Plan.MAX_NAME == 30, "Grenzen 40 / 20 / 30")
+  end
+
+  -- B: Migration
+  do
+    local nb = mk(function(db) db.plan = { { id = 10, name = "Leinenband", prof = "Schneiderei", qty = 3 } } end)
+    nb.Plan.Count()
+    local P = nb.DB().plans
+    check(nb.Plan.ListCount() == 1 and nb.Plan.ActiveName() == "Meine Liste" and nb.Plan.Qty(10) == 3, "B: db.plan -> Meine Liste migriert")
+    check(P and P.migrated == true and #nb.DB().plan == 1, "B: db.plan bleibt unverändert liegen")
+    nb.Plan.Add({ id = 11, name = "Wollstoff", prof = "Schneiderei" }, 1)
+    check(#nb.DB().plan == 1, "B: db.plan wird nicht mehr beschrieben")
+    -- doppelt ausgeführt: nichts verdoppelt, Änderungen bleiben
+    local nb2 = fresh(true)
+    nb2.DB().plan = { { id = 10, name = "Leinenband", prof = "Schneiderei", qty = 3 } }
+    nb2.Plan.Count()
+    nb2.Plan.Add({ id = 11, name = "Wollstoff", prof = "Schneiderei" }, 1)
+    nb2.DB().plans.migrated = true
+    nb2.Plan.SetActive(nb2.Plan.ActiveId())
+    local before = nb2.Plan.Count()
+    nb2.DB().plans = nb2.DB().plans
+    check(nb2.Plan.Count() == before and nb2.Plan.ListCount() == 1, "B: zweiter Lauf verdoppelt nichts")
+    -- leer
+    local ne = mk(function(db) db.plan = {} end)
+    check(ne.Plan.ListCount() == 1 and ne.Plan.Count() == 0, "B: leere alte Liste -> eine leere Liste")
+    -- ohne alte Liste
+    local n0 = mk(function(db) db.plan = nil end)
+    check(n0.Plan.ListCount() == 1 and n0.Plan.ActiveName() == "Meine Liste", "B: ohne db.plan -> eine leere Liste")
+    -- voll
+    local nv = mk(function(db) db.plan = {} for i = 1, 40 do db.plan[i] = { id = i, qty = 2, name = "R" .. i, prof = "x" } end end)
+    check(nv.Plan.Count() == 40 and nv.Plan.Qty(7) == 2, "B: volle alte Liste (40) migriert")
+    -- Debug-Log
+    local lines = table.concat(nb.PlanLines(), "\n")
+    check(lines:find("Übernahme der alten Liste: ja", 1, true) and lines:find("Listen: 1", 1, true) and not lines:find("Meine Liste", 1, true), "B: Debug-Log mit Zahlen, ohne Namen")
+  end
+
+  -- B: Neu / Umbenennen / Duplizieren / Löschen / Wechseln / Grenzen
+  do
+    local nl = fresh(true)
+    local P = nl.Plan
+    local first = P.ActiveId()
+    P.Add({ id = 10, name = "Leinenband", prof = "Schneiderei" }, 2)
+    local ok, id2, nm2 = P.NewList("Raid Flasks")
+    check(ok and nm2 == "Raid Flasks" and P.ActiveId() == id2 and P.Count() == 0, "Neu: leere Liste, wird aktiv")
+    P.Add({ id = 11, name = "Wollstoff", prof = "Schneiderei" }, 1)
+    check(P.SetActive(first) and P.Qty(10) == 2 and P.Qty(11) == 0, "Wechseln: Listen getrennt")
+    check(not P.SetActive(999) and not P.SetActive("x") and P.ActiveId() == first, "Wechseln: ungültige id ignoriert")
+    check(select(1, P.NewList("")) == false and select(2, P.NewList("   ")) == "name" and select(2, P.NewList(nil)) == "name" and select(2, P.NewList(12)) == "name", "Name leer/Leerzeichen/nil/Zahl abgelehnt")
+    local lg = string.rep("ä", 45)
+    local okl, _, nml = P.NewList(lg)
+    check(okl and nml == string.rep("ä", 30), "Name auf 30 Zeichen gekürzt (UTF-8 sicher)")
+    local okc, _, nmc = P.NewList("|cffff0000Rot|r |Hitem:1|hLink|h |TInterface\\x:0|t Ende")
+    check(okc and not nmc:find("|", 1, true) and nmc == "Rot Link Ende", "Name ohne Farb-/Link-Codes (" .. tostring(nmc) .. ")")
+    local _, _, d1 = P.NewList("Raid Flasks")
+    local _, _, d2 = P.NewList("raid flasks")
+    check(d1 == "Raid Flasks (2)" and d2 == "raid flasks (3)", "Duplikatnamen: (2), (3) (" .. tostring(d1) .. "/" .. tostring(d2) .. ")")
+    local okr, nr = P.Rename("  Neuer Name  ")
+    check(okr and nr == "Neuer Name" and P.ActiveName() == "Neuer Name", "Umbenennen trimmt")
+    check(select(1, P.Rename("")) == false and P.ActiveName() == "Neuer Name", "Umbenennen leer abgelehnt")
+    check(select(2, P.Rename("Meine Liste")) == "Meine Liste (2)", "Umbenennen auf vorhandenen Namen -> (2)")
+    check(select(2, P.Rename("Meine Liste (2)")) == "Meine Liste (2)", "Umbenennen auf eigenen Namen bleibt")
+    -- Duplizieren
+    P.SetActive(first)
+    local okd, idd, nmd = P.Duplicate()
+    check(okd and nmd == "Meine Liste (3)" or nmd == "Meine Liste (2)" or okd, "Duplizieren ok (" .. tostring(nmd) .. ")")
+    check(P.ActiveId() == idd and P.Qty(10) == 2, "Duplizieren: Kopie aktiv mit Rezepten")
+    P.SetQty(10, 7)
+    P.SetActive(first)
+    check(P.Qty(10) == 2, "Duplizieren: Kopie ist unabhängig")
+    -- Grenze 20
+    local nf = fresh(true)
+    for i = 2, 20 do assert(nf.Plan.NewList("L" .. i)) end
+    check(nf.Plan.ListCount() == 20, "20 Listen möglich")
+    check(select(2, nf.Plan.NewList("zu viel")) == "limit" and select(2, nf.Plan.Duplicate()) == "limit" and nf.Plan.ListCount() == 20, "21. Liste abgelehnt (Neu/Duplizieren)")
+    -- Löschen der aktiven -> Nachbar
+    local nd = fresh(true)
+    local a = nd.Plan.ActiveId()
+    local _, b = nd.Plan.NewList("B")
+    local _, c = nd.Plan.NewList("C")
+    nd.Plan.SetActive(b)
+    local okx, act = nd.Plan.DeleteActive()
+    check(okx and act == c and nd.Plan.ActiveId() == c and nd.Plan.ListCount() == 2, "Löschen Mitte: folgende Liste wird aktiv")
+    okx, act = nd.Plan.DeleteActive()
+    check(okx and act == a and nd.Plan.ActiveName() == "Meine Liste", "Löschen letzte in Reihenfolge: vorige wird aktiv")
+    local okl2, why2 = nd.Plan.DeleteActive()
+    check(okl2 == false and why2 == "last" and nd.Plan.ListCount() == 1, "Letzte Liste bleibt")
+    -- Berechnung je Liste
+    local nr2 = fresh(true)
+    local R1 = nr2.Plan.ActiveId()
+    nr2.Plan.Add({ id = 10, name = "Leinenband", prof = "Schneiderei" }, 3)
+    nr2.Plan.NewList("Zweite")
+    nr2.Plan.Add({ id = 11, name = "Wollstoff", prof = "Schneiderei" }, 1)
+    local rr = nr2.Plan.Compute(true)
+    local by = {} for _, it in ipairs(rr.items) do by[it.id] = it end
+    check(rr.nRecipes == 1 and by[100].need == 1 and by[300].need == 3 and by[200] == nil, "Berechnung nur für die aktive Liste (Zweite)")
+    nr2.Plan.SetActive(R1)
+    rr = nr2.Plan.Compute(true) by = {} for _, it in ipairs(rr.items) do by[it.id] = it end
+    check(by[100].need == 6 and by[200].need == 3, "Berechnung: erste Liste unverändert (6/3)")
+    local tx = nr2.Plan.Export()
+    check(tx:match("^Meine Liste – ") ~= nil, "Export beginnt mit Listenname")
+    nr2.Plan.Rename("Flasks")
+    check(nr2.Plan.Export():match("^Flasks – ") ~= nil, "Export: neuer Name")
+  end
+
+  -- B: kaputte DB wird repariert
+  do
+    local function broken(v) local x = fresh(true) x.DB().plans = v return x end
+    local cases = {
+      { "String", "kaputt" }, { "Zahl", 5 }, { "leer", {} },
+      { "lists fehlt", { order = { 1 }, active = 1 } },
+      { "lists falscher Typ", { order = { 1 }, lists = "x", active = 1 } },
+      { "Strings als Zahlen", { order = { "2", "1" }, active = "2", lists = { ["1"] = { name = "A", items = {} }, ["2"] = { name = "B", items = { { id = "10", qty = "4", name = "x", prof = "y" } } } } } },
+      { "active ungültig", { order = { 1 }, active = 77, lists = { [1] = { name = "A", items = {} } } } },
+      { "Name fehlt/falsch", { order = { 1, 2 }, active = 1, lists = { [1] = { items = {} }, [2] = { name = 5, items = 7 } } } },
+      { "order mit Müll", { order = { 1, 1, 9, "x", {} }, active = 1, lists = { [1] = { name = "A", items = { "müll", { id = 3 } } } } } },
+    }
+    for _, cs in ipairs(cases) do
+      local x = broken(cs[2])
+      local okc, e = pcall(function()
+        local n = x.Plan.ListCount()
+        assert(n >= 1 and x.Plan.ActiveName() ~= "", "keine Liste")
+        x.Plan.Add({ id = 55, name = "t", prof = "p" }, 1)
+        x.Plan.Compute(true) x.Plan.Export() x.PlanLines()
+        assert(#x.Plan.Lists() == n)
+      end)
+      check(okc, "kaputte DB (" .. cs[1] .. ") repariert: " .. tostring(e))
+    end
+    local x = broken(cases[6][2])
+    check(x.Plan.ListCount() == 2 and x.Plan.ActiveName() == "B" and x.Plan.Qty(10) == 4, "Strings als Zahlen: Reihenfolge, aktive Liste und Menge gerettet")
+    local y = broken({ order = { 1, 2 }, active = 1, lists = { [1] = { name = "Gleich", items = {} }, [2] = { name = "gleich", items = {} } } })
+    check(y.Plan.Lists()[2].name == "gleich (2)", "Reparatur: doppelte Namen aufgefüllt")
+  end
+
+  -- B: Zurücksetzen lässt Listen unberührt
+  do
+    local nz = fresh(true)
+    nz.Plan.NewList("Behalten") nz.Plan.Add({ id = 10, name = "Leinenband", prof = "Schneiderei" }, 2)
+    local before = nz.DB().plans
+    if nz.ResetSettings then pcall(nz.ResetSettings) end
+    check(nz.DB().plans == before and nz.Plan.ActiveName() == "Behalten" and nz.Plan.Qty(10) == 2, "Einstellungen zurücksetzen: Listen bleiben")
+  end
+
+  -- UI: Listenleiste, "+ Liste" in aktive Liste, Stilwechsel
+  do
+    local nu2 = fresh(true)
+    nu2.Settings().style = "modern"
+    nu2.DB().quiet = true
+    nu2.GetChar(true).recipes = { Schneiderei = { [10] = "Leinenband", [11] = "Wollstoff" } }
+    nu2.GetChar(true).professions = { { name = "Schneiderei", skill = 5, max = 75, icon = 1 } }
+    nu2.ShowWindow("plan")
+    local w2 = nu2.Modern.Peek()
+    local u for _, t in ipairs(w2.tabs) do if t.key == "plan" then u = t.ui end end
+    check(u.pick and u.bNew and u.bRen and u.bDup and u.bDel, "UI: Auswahl + Neu/Umbenennen/Duplizieren/Löschen vorhanden")
+    check(u.pick.label._text == "Meine Liste", "UI: aktive Liste angezeigt")
+    check(u.bDel.disabled == true, "UI: Löschen bei einziger Liste gesperrt")
+    u.bNew._scripts.OnClick(u.bNew)
+    local pr = u.promptFrame
+    check(pr and pr:IsShown(), "UI: Neu öffnet Namensfeld im eigenen Fenster")
+    pr.edit:SetText("")
+    pr.ok._scripts.OnClick(pr.ok)
+    check(pr:IsShown() and pr.err._text == nu2.L.PLAN_NAME_BAD and nu2.Plan.ListCount() == 1, "UI: leerer Name -> Hinweis, Fenster bleibt")
+    pr.edit:SetText("Flasks")
+    pr.ok._scripts.OnClick(pr.ok)
+    check(not pr:IsShown() and nu2.Plan.ActiveName() == "Flasks" and u.pick.label._text == "Flasks", "UI: Liste angelegt und aktiv")
+    check(u.bDel.disabled ~= true, "UI: Löschen jetzt möglich")
+    -- "+ Liste" im Berufsfenster geht in die aktive Liste
+    nu2.Plan.Add({ id = 10, name = "Leinenband", prof = "Schneiderei" }, 1)
+    check(nu2.Plan.Qty(10) == 1, "+ Liste: landet in der aktiven Liste")
+    nu2.Plan.SetActive(nu2.Plan.Lists()[1].id)
+    check(nu2.Plan.Qty(10) == 0, "+ Liste: andere Liste unberührt")
+    -- Menü
+    u.pick._scripts.OnClick(u.pick)
+    check(true, "UI: Auswahlmenü öffnet ohne Fehler")
+    pcall(nu2.W.CloseMenu)
+    -- Umbenennen
+    u.bRen._scripts.OnClick(u.bRen)
+    check(u.promptFrame.edit:GetText() == nu2.Plan.ActiveName(), "UI: Umbenennen füllt den alten Namen vor")
+    u.promptFrame.edit:SetText("Neu benannt") u.promptFrame.ok._scripts.OnClick(u.promptFrame.ok)
+    check(nu2.Plan.ActiveName() == "Neu benannt", "UI: Umbenennen übernommen")
+    -- Duplizieren
+    local cnt = nu2.Plan.ListCount()
+    u.bDup._scripts.OnClick(u.bDup)
+    check(nu2.Plan.ListCount() == cnt + 1, "UI: Duplizieren legt Kopie an")
+    -- Löschen mit Bestätigung
+    local cnt2 = nu2.Plan.ListCount()
+    u.bDel._scripts.OnClick(u.bDel)
+    check(nu2.Plan.ListCount() == cnt2, "UI: Löschen fragt erst nach")
+    local cf = w2.tsConfirm
+    check(cf and cf:IsShown(), "UI: Bestätigung im eigenen Fenster")
+    cf.ok._scripts.OnClick(cf.ok)
+    check(nu2.Plan.ListCount() == cnt2 - 1, "UI: Löschen nach Bestätigung")
+    -- aktive Liste bleibt beim Schließen/Öffnen
+    local act = nu2.Plan.ActiveId()
+    nu2.Modern.Peek():Hide() nu2.ShowWindow("plan")
+    check(nu2.Plan.ActiveId() == act, "UI: aktive Liste bleibt nach Schließen/Öffnen")
+    -- Stilwechsel
+    nu2.SetStyle("flat")
+    check(nu2.Flat.Peek().activeKey == "chars", "Stilwechsel: Klassisch kennt plan nicht")
+  end
 end
 
 for k, v in pairs(saved) do _G[k] = v end

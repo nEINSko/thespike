@@ -204,6 +204,18 @@ Daten sind reiner Text (Rezept-IDs als Delta-Liste in Basis 36), werden nie ausg
 
 **Nur mit echten Spielern prüfbar:** Zustellung GUILD/WHISPER in Forever, tatsächliches Throttling, Roster-Funktionen (`GetGuildRosterInfo`, `C_GuildInfo.GuildRoster`), Verhalten bei leerem `GetRealmName`.
 
+## Einkaufslisten (benannt, v0.14.0)
+
+- **Daten:** `db.plans = { order = {id,...}, lists = { [id] = { name, items = { {id=recipeID, name, prof, qty 1-999}, ... }, updated } }, active = id, migrated = true }`. Höchstens 20 Listen, je 40 Rezepte (`Plan.MAX_RECIPES`), Name 1-30 Zeichen. `Plans()` in Plan.lua prüft/repariert bei jedem Zugriff, wenn die Struktur nicht stimmt (fehlende Felder, Strings als Zahlen, doppelte Namen, ungültige `active`); wirft nie.
+- **Namen:** `|c..|r`, `|H..|h`, `|T..|t` und jedes übrige `|` werden entfernt, Leerzeichen getrimmt, UTF-8-sicher auf 30 Zeichen gekürzt; Duplikate (ohne Groß-/Kleinschreibung) bekommen " (2)", " (3)" ...
+- **Migration:** Gibt es keine gültige Liste, wird die alte `db.plan` einmal als "Meine Liste" kopiert (`db.plans.migrated = true`). `db.plan` wird danach nie wieder geschrieben, aber bis zur nächsten Version nicht gelöscht. `ResetSettings` lässt `db.plans` wie bisher `db.plan` stehen.
+- **Grenze 40:** Ältere Listen mit mehr als 40 Einträgen bleiben erhalten (Notgrenze 100 beim Reparieren). Neue Rezepte werden abgelehnt ("Liste ist voll (40)"), vorhandene lassen sich weiter erhöhen.
+- **API:** `Plan.Lists/ActiveId/ActiveName/ListCount/SetActive/NewList/Rename/Duplicate/DeleteActive`; `List/Count/Find/Qty/Add/SetQty/Remove/Clear/Compute/Export` wirken auf die aktive Liste. Löschen der aktiven Liste: die folgende (sonst vorige) wird aktiv; die letzte Liste bleibt.
+- **UI:** Listenleiste oben auf der Seite (Auswahl über `W.Menu`, Knöpfe Neu/Umbenennen/Duplizieren/Löschen). Namenseingabe: eigenes Fenster (Scrim + EditBox) im Modern-Fenster, Löschen über `W.Confirm`. Keine StaticPopups, keine Hooks, keine neuen Ereignisse. "+ Liste" im Berufsfenster fügt zur aktiven Liste hinzu, der Tooltip nennt den Listennamen.
+- **Minus-Knopf:** `Media/UI/minus.tga` (aus dem waagerechten Strich von `plus.tga`, gleiche Technik); `g_minus` in `tools/make_glyphs.py`.
+- **Debug-Log:** Anzahl Listen, aktive Liste (Nr.), Rezepte je Liste (nur Zahlen), Übernahme der alten Liste ja/nein; nie Namen.
+- **Nicht gebaut:** Teilen/Senden, "In Liste kopieren" (weggelassen, kein Muss), Preise, Post, Gildenbank.
+
 ## Einkaufsliste (v0.13.0)
 
 Seite "Einkaufsliste" nur im Stil Modern (`Plan.lua` Daten/Logik, `UI/ModernPlan.lua` Oberfläche, Knopf "+ Liste" in `UI.ModernDetail`).
