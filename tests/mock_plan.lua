@@ -776,8 +776,9 @@ do
     check(nu2.Plan.Qty(10) == 0, "+ Liste: andere Liste unberührt")
     -- Menü
     u.pick._scripts.OnClick(u.pick)
-    check(true, "UI: Auswahlmenü öffnet ohne Fehler")
+    check(nu2.W.menu ~= nil and nu2.W.menu:IsShown(), "UI: Auswahlmenü öffnet (Menü-Fänger sichtbar)")
     pcall(nu2.W.CloseMenu)
+    check(nu2.W.menu == nil, "UI: Auswahlmenü schließt wieder")
     -- Umbenennen
     u.bRen._scripts.OnClick(u.bRen)
     check(u.promptFrame.edit:GetText() == nu2.Plan.ActiveName(), "UI: Umbenennen füllt den alten Namen vor")
@@ -969,7 +970,8 @@ do
   check(d.save.disabled == true, "UI: Speichern erst nach Prüfen")
   d.edit:SetText("TSL1:kaputt")
   d.check._scripts.OnClick(d.check)
-  check(d.err._text == ux.L.SHARE_ERR_FORMAT or d.err._text ~= "", "UI: Fehlermeldung in Klartext: " .. tostring(d.err._text))
+  check(d.err._text == ux.L.SHARE_ERR_FORMAT or d.err._text == ux.L.SHARE_ERR_DATA or d.err._text == ux.L.SHARE_ERR_CRC or d.err._text == ux.L.SHARE_ERR_CHARS,
+    "UI: Fehlermeldung in Klartext (konkreter Text aus Locale): " .. tostring(d.err._text))
   check(d.save.disabled == true and ux.Plan.ListCount() == 1, "UI: nach Fehler kein Speichern")
   d.edit:SetText(cap)
   d.check._scripts.OnClick(d.check)
@@ -1000,7 +1002,8 @@ do
   ux.SetStyle("flat")
   check(ux.Flat.Peek().activeKey == "chars", "Stilwechsel: Klassisch bleibt ohne Plan-Seite")
   ux.SetStyle("blizzard")
-  check(true, "Stilwechsel: Blizzard ohne Fehler")
+  check(ux.Blizz.Peek() ~= nil and ux.Blizz.Peek():IsShown() and not ux.Modern.Peek():IsShown() and ux.Blizz.Peek().activeKey == "chars",
+    "Stilwechsel: Blizzard-Fenster sichtbar auf 'chars', Modern-Fenster zu")
 
   -- Einmischung
   local fh = assert(io.open("/home/hermes/gildenaddon/PlanShare.lua", "rb"))

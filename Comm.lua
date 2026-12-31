@@ -253,7 +253,15 @@ end
 
 -- Leert alle Warteschlangen (Sync ausgeschaltet). Zähler bleiben.
 function Comm.Clear()
-  for _, p in ipairs(PRIOS) do queues[p] = {} end
+  for _, p in ipairs(PRIOS) do
+    local old = queues[p]
+    queues[p] = {}
+    -- v0.16.2: Wartende melden den Abwurf (z. B. Anfrage -> "nicht zugestellt"); Fehler dabei ignorieren
+    for _, m in ipairs(old) do
+      stats.dropped = stats.dropped + 1
+      if m.onDrop then pcall(m.onDrop) end
+    end
+  end
 end
 
 local wasLocked, lockStart = false, 0

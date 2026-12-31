@@ -214,14 +214,16 @@ Nur Kontaktaufnahme: kein Handel, nichts wird automatisch in Chat oder Post gesc
     name <= 40, zutaten `item^anzahl~...` (<= 8, anzahl 1..9999, nur Besitz), text <= 60. Keine `: , ; | ^ ~`/Steuerzeichen
     in Textfeldern; `|c |r |H` werden vor dem Senden entfernt.
   - `R:<id>:<code>` — `A` angenommen, `X` erledigt, `D1` beschäftigt, `D2` kann nicht, `D3` später.
-  - Hello bekommt am Ende `:REQ` (nur wenn "Anfragen per Addon" an ist). Ältere Versionen lesen nur `:r` und ignorieren den
+  - Hello bekommt am Ende `:REQ` (nur wenn "Anfragen per Addon" an ist **und** der Modern-Stil aktiv ist). Ältere Versionen lesen nur `:r` und ignorieren den
     Rest; unbekannte Typen Q/R ignorieren sie still (kein Zähler, keine Chatzeile). Fingerabdrücke/Set-Sync unverändert.
 - **Knopf** "Per Addon anfragen" nur bei: Handwerker online, Peer-Protokoll 1 mit REQ, nicht gesperrt, Sender-Limit frei.
   Sonst bleibt der bisherige Weg (Flüstertext/Brief); der Tooltip nennt den Grund.
 - **Empfang** nur auf der Seite + Zähler/Punkt am Menüeintrag; keine Chatzeile, kein Popup, kein Sound, keine neuen Events
   oder Timer (Ablauf und Aufräumen im stündlichen `Sync.Cleanup`).
-- **Limits**: Empfänger 10/h je Absender, 30/h gesamt, Duplikat (selbes Rezept, offen/angenommen) wird zusammengeführt und
-  nicht gezählt; Sender 10/h; 50 Einträge (älteste erledigte zuerst, sonst wird Neues verworfen); Ablauf nach 7 Tagen.
+- **Limits**: Empfänger 10/h je Absender, 30/h gesamt; ein Duplikat (selbes Rezept, offen/angenommen) wird zusammengeführt,
+  zählt aber ins Stundenlimit mit (v0.16.1). Bei "angenommen" bleibt der Auftrag unverändert, nur die neue Anfrage-ID wird
+  übernommen und "angenommen" einmal zurückgesendet (v0.16.2). Sender 10/h; 50 Einträge (älteste erledigte zuerst, sonst wird
+  Neues verworfen); Ablauf nach 7 Tagen, auch für erledigte/abgelehnte (Vormerkung wird dabei gelöscht).
 - **Sperre**: global (`settings.acceptRequests`, Standard an; aus = kein `:REQ`, Eingehendes verworfen) und pro Absender
   (`db.requests.blocked`, <= 100, volle Charnamen; still verworfen, bestehende Einträge entfernt). Verwaltung in den Einstellungen.
 - **Zustellung** (v0.16.1): Vor jedem Sendeversuch wird geprüft: Sync an, Ziel Gildenmitglied und laut Roster online. Sonst wird nicht gesendet

@@ -79,6 +79,8 @@ local function CleanName(s)
   s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
   s = s:gsub("|H.-|h", ""):gsub("|h", ""):gsub("|T.-|t", ""):gsub("|K.-|k", "")
   s = s:gsub("|", ""):gsub("%c", " "):gsub("%s+", " ")
+  -- v0.16.2: unsichtbare Zeichen und Richtungszeichen (U+200B-200F, U+202A-202E, U+2066-2069) entfernen
+  s = s:gsub("\226\128[\139-\143\170-\174]", ""):gsub("\226\129[\166-\169]", "")
   s = CutChars(s:match("^%s*(.-)%s*$"), MAX_NAME):match("^%s*(.-)%s*$")
   if s == "" then return nil end
   return s

@@ -690,7 +690,17 @@ do
   local char
   for _, t in ipairs(win.tabs) do if t.key == "char" then char = t.ui end end
   check(char ~= nil and char.list ~= nil, "Seite gebaut (kein leerer Tab)")
-  check(R.Unseen() == 0, "geöffnete Seite: Neues gesehen (Punkt weg)")
+  check(R.Unseen() == 1, "K3 (v0.16.2): geöffnete Seite: Neues bleibt hervorgehoben (nicht sofort gesehen)")
+  char.Redraw()
+  check(R.Unseen() == 1, "K3: Neuzeichnen auf geöffneter Seite löscht die Hervorhebung nicht")
+  n.ShowWindow("chars")
+  check(R.Unseen() == 0, "K3: Seite verlassen: Neues gesehen (Punkt weg)")
+  db.requests.list[1].new = true
+  n.ShowWindow("char")
+  check(R.Unseen() == 1, "K3: erneut geöffnet: wieder hervorgehoben")
+  win:Hide()
+  check(R.Unseen() == 0, "K3: Fenster geschlossen: Neues gesehen (Punkt weg)")
+  n.ShowWindow("char")
   check(R.Counts("in").open == 1 and R.Counts("out").declined == 1, "Zähler je Status")
   char.sel = R.List("in")[1]
   char.RefreshButtons()

@@ -218,7 +218,11 @@ local function SelectPage(key)
     ns.Patchnotes.MarkSeen()
   end
   if key ~= "plan" and ns.Plan then pcall(ns.Plan.Close) end -- Ereignisse nur bei offener Einkaufsliste
-  for _, t in ipairs(win.tabs) do t.panel:SetShown(key == t.key) end
+  for _, t in ipairs(win.tabs) do
+    -- v0.16.2 (K3): die Seite "Mein Charakter" beim Verlassen als gesehen markieren (in WoW feuert OnHide ohnehin)
+    if t.key == "char" and key ~= "char" and t.panel:IsShown() and t.ui.Leave then pcall(t.ui.Leave) end
+    t.panel:SetShown(key == t.key)
+  end
   win.settingsPage:SetShown(key == "settings")
   SetNavState()
   for _, t in ipairs(win.tabs) do
@@ -629,6 +633,8 @@ local function Build()
     if self.tsConfirm then self.tsConfirm:Hide() end
     if self.tsPlanPrompt then self.tsPlanPrompt:Hide() end
     if self.tsPlanImport then self.tsPlanImport:Hide() end
+    -- v0.16.2 (K3): Fenster zu = Neues auf "Mein Charakter" gilt als gesehen
+    if self.activeKey == "char" and ns.Requests and ns.Requests.MarkSeen then pcall(ns.Requests.MarkSeen) end
     if ns.Plan then pcall(ns.Plan.Close) end
   end))
 

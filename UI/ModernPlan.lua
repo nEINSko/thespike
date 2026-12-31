@@ -169,7 +169,10 @@ function UI.BuildModernPlan(p)
       d.scroll, d.edit = sc, edit
       sc:SetScript("OnMouseWheel", Guard(function(self, delta)
         local cur = tonumber(self:GetVerticalScroll()) or 0
-        local v = math.max(0, cur - (delta or 0) * 24)
+        -- v0.16.2: nicht über das Textende hinaus scrollen (oberste Grenze = Textbreite minus sichtbare Höhe)
+        local range = self.GetVerticalScrollRange and tonumber(self:GetVerticalScrollRange())
+        if not range then range = math.max(0, (tonumber(edit:GetHeight()) or 84) - 84) end
+        local v = math.min(math.max(0, range), math.max(0, cur - (delta or 0) * 24))
         if self.SetVerticalScroll then self:SetVerticalScroll(v) end
       end))
       -- Klick ins Feld setzt den Fokus (die Fläche reicht über den ganzen Kasten)
@@ -327,7 +330,10 @@ function UI.BuildModernPlan(p)
       tab.note:SetText(info == "empty" and L.SHARE_EMPTY or L.SHARE_FAIL)
       return
     end
-    ns.ShowCopyBox(code, string.format(L.SHARE_COPY_HINT, info.len, info.count))
+    local hint = string.format(L.SHARE_COPY_HINT, info.len, info.count)
+    -- v0.16.2: Listen mit mehr als 40 Rezepten werden gekürzt geteilt: sichtbar sagen
+    if (info.total or info.count) > info.count then hint = hint .. " " .. string.format(L.SHARE_COPY_CUT, info.count) end
+    ns.ShowCopyBox(code, hint)
   end)
   tab.bShare:SetPoint("LEFT", tab.bDel, "RIGHT", 6, 0)
   W.Tip(tab.bShare, nil, L.SHARE_TIP)

@@ -853,8 +853,9 @@ local function onHello(sender, channel, text)
   end
   p.proto, p.ver, p.req = proto, v, req
   if channel == "GUILD" then p.viaGuild = true end
-  -- v0.16.1 (W1): ein Hello im Gildenkanal beweist "online + Mitglied": vorgemerkte Antworten einmal nachsenden
-  if req and channel == "GUILD" and proto == PROTO and ns.Requests and ns.Requests.OnPeerHello then pcall(ns.Requests.OnPeerHello, sender) end
+  -- v0.16.1 (W1) / v0.16.2 (N2): ein gültiges Hello (Gilde oder Whisper) beweist "online + Mitglied" und löst das
+  -- einmalige Nachsenden vorgemerkter Antworten aus, auch ohne REQ-Flag (die Prüfung in Requests bleibt die gleiche).
+  if proto == PROTO and ns.Requests and ns.Requests.OnPeerHello then pcall(ns.Requests.OnPeerHello, sender, channel) end
   if ns.Update and ns.Update.Seen then pcall(ns.Update.Seen, sender, v) end -- Update-Hinweis (nur Version, geprüft)
   if reply or channel ~= "GUILD" or proto ~= PROTO then return end
   local s, clock = short(sender), Comm.Now()

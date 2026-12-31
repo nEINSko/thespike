@@ -1446,17 +1446,156 @@ do
   rq(R.Respond, d1, "accept")
   local dup0, rate0 = R.state.drops.dup, #(R.state.rin["Carl"] or {})
   sendQ("Carl", Q("d002", 7501, 9, "Neu", "1002^9", "neu"))
-  check(#list("in") == 1 and d1.status == "accepted" and d1.qty == 2 and d1.rem == "d001" and d1.note == "alt" and d1.items[1].id == 1001, "W5: Duplikat überschreibt angenommenen Auftrag nicht")
+  check(#list("in") == 1 and d1.status == "accepted" and d1.qty == 2 and d1.rem == "d002" and d1.note == "alt" and d1.items[1].id == 1001, "W5/N1: Duplikat überschreibt angenommenen Auftrag nicht (nur die neue ID wird übernommen)")
   check(R.state.drops.dup == dup0 + 1 and #R.state.rin["Carl"] == rate0 + 1, "W5: Duplikat wird gezählt und zählt ins Stundenlimit")
   rq(R.Remove, d1)
   sendQ("Carl", Q("d003", 7501, 4, "K", "", ""))
   local d3 = list("in")[1]
-  check(#list("in") == 1 and d3 and d3.status == "open" and d3.rem == "d003" and d3.new == true, "W5: nach Löschen durch den Anfrager gibt es wieder einen offenen Eintrag (Annehmen sichtbar)")
+  check(#list("in") == 1 and d3 and d3.status == "open" and d3.rem == "d003" and d3.new == true, "W5: nach Löschen beim Handwerker (Anfrage kommt neu) gibt es wieder einen offenen Eintrag (Annehmen sichtbar); Löschen beim Anfrager: siehe N1")
   sendQ("Carl", Q("d004", 7501, 5, "K", "", "neu"))
   check(d3.qty == 5 and d3.rem == "d004" and d3.status == "open", "W5: offenes Duplikat wird aktualisiert")
   -- W5: Flut aus Duplikaten läuft ins Limit
   for i = 1, 15 do sendQ("Carl", Q("f" .. string.format("%03d", i), 7501, 1, "K", "", "")) end
   check(#R.state.rin["Carl"] == 10, "W5: Duplikat-Flut wird durch das Stundenlimit gestoppt (" .. #R.state.rin["Carl"] .. ")")
+
+  -- v0.16.2 (N1): der ANFRAGER löscht seinen Eintrag und fragt neu. Zwei echte Clients (Berta fragt, Kai ist Handwerker),
+  -- Nachrichten werden von Hand weitergereicht. Der Handwerker hat schon angenommen: die neue ID wird übernommen,
+  -- Menge/Zutaten/Text bleiben, "angenommen" geht einmal zurück, der Statusfluss kommt beim Anfrager an.
+    K.ns.Sync.state.buckets = {}
+  do
+    K.db.requests.list = {} K.db.requests.outAt = {} R.state.rin = {} R.state.rinAll = {}
+    local Qc = newK("Berta")
+    local QR = Qc.ns.Requests
+    local function qq(fn, ...) return on(Qc, fn, ...) end
+    Qc.ns.Sync.OnlineState = function() return true end
+    inject(Qc, "GUILD", "Kai-Forever", "H:1:0.16.2:REQ")
+    inject(K, "GUILD", "Berta-Forever", "H:1:0.16.2:REQ")
+    qq(function() Qc.ns.Plan.RecipeItems = function() return { { id = 1001, qty = 3 } } end end)
+    local function pump(n)
+      for _ = 1, n or 12 do
+        on(K, K.ns.Comm.Tick, 1) on(Qc, Qc.ns.Comm.Tick, 1)
+        local batch = net net = {}
+        for _, m in ipairs(batch) do
+          if m.chan == "WHISPER" then
+            if m.from == K and (m.target or ""):match("^Berta") then inject(Qc, "WHISPER", "Kai-Forever", m.text)
+            elseif m.from == Qc and (m.target or ""):match("^Kai") then inject(K, "WHISPER", "Berta-Forever", m.text) end
+          end
+        end
+      end
+    end
+    net = {}
+    local okA, eA = qq(QR.Send, { name = "Kai", online = true }, { id = 7601, name = "Trank" }, 2, "alt")
+    check(okA == true, "N1: Anfrager sendet die erste Anfrage")
+    local dr0 = {} for k, v in pairs(R.state.drops) do dr0[k] = v end
+    pump()
+    local hk = list("in")[1]
+    check(hk and hk.status == "open" and hk.qty == 2 and hk.rem == eA.id, "N1: Handwerker hat die Anfrage (offen, ID des Anfragers)")
+    rq(R.Respond, hk, "accept") pump()
+    check(eA.status == "accepted", "N1: Anfrager sieht 'angenommen'")
+    qq(QR.Remove, eA)                                   -- ANFRAGER löscht seinen Eintrag
+    check(#qq(QR.List, "out") == 0, "N1: Eintrag beim Anfrager gelöscht")
+    local okB, eB = qq(QR.Send, { name = "Kai", online = true }, { id = 7601, name = "Trank" }, 9, "neu")
+    check(okB == true and eB.id ~= eA.id, "N1: Anfrager fragt neu (neue ID)")
+    local d0 = R.state.drops.dup
+    pump()
+    check(#list("in") == 1 and hk.status == "accepted" and hk.qty == 2 and hk.note == "alt" and hk.items[1] ~= nil and hk.items[1].id == 1001 and hk.items[1].qty == 3,
+      "N1: angenommener Auftrag bleibt unverändert (Menge/Text/Zutaten)")
+    check(hk.qty == 2 and hk.note == "alt" and hk.rem == eB.id, "N1: nur die neue Anfrage-ID wurde übernommen (" .. tostring(hk.rem) .. "/" .. tostring(eB.id) .. ")")
+    check(R.state.drops.dup == d0 + 1, "N1: Duplikat gezählt")
+    check(eB.status == "accepted", "N1: 'angenommen' ging einmal zurück, der neue Eintrag steht beim Anfrager auf 'angenommen' (" .. tostring(eB.status) .. ")")
+    rq(R.Respond, hk, "done") pump()
+    check(eB.status == "done", "N1: spätere Antworten tragen die neue ID und kommen an (erledigt: " .. tostring(eB.status) .. ")")
+    -- Handwerker offline (Roster/Sync): 'angenommen' wird vorgemerkt statt gesendet
+    K.db.requests.list = {} R.state.rin = {} R.state.rinAll = {} net = {}
+    local okC, eC = qq(QR.Send, { name = "Kai", online = true }, { id = 7602, name = "Elixier" }, 1, "")
+    pump()
+    local hk2 = list("in")[1]
+    rq(R.Respond, hk2, "accept") pump()
+    check(eC.status == "accepted", "N1: Ausgangslage zweiter Fall angenommen")
+    qq(QR.Remove, eC)
+    local okD, eD = qq(QR.Send, { name = "Kai", online = true }, { id = 7602, name = "Elixier" }, 1, "")
+    local realOn = K.ns.Sync.OnlineState
+    K.ns.Sync.OnlineState = function() return false end
+    pump()
+    check(hk2.rem == eD.id and hk2.replyPending == "A" and eD.status == "open", "N1: Anfrager offline: Antwort vorgemerkt, nichts gesendet")
+    K.ns.Sync.OnlineState = realOn
+    -- N2: Hello per WHISPER (ohne REQ-Flag) schickt die vorgemerkte Antwort einmal nach, normale Online-Prüfung
+    inject(K, "WHISPER", "Berta-Forever", "H:1:0.16.2")
+    pump()
+    check(hk2.replyPending == nil and eD.status == "accepted", "N2: WHISPER-Hello ohne REQ: Antwort nachgesendet, Anfrager auf 'angenommen' (" .. tostring(eD.status) .. ")")
+    qq(QR.Remove, eD)
+  end
+
+  -- v0.16.2 (N2): Antwort vorgemerkt, Anfrager loggt SPÄTER ein: Hello im Gildenkanal OHNE REQ-Flag löst das Nachsenden aus
+  do
+    K.db.requests.list = {} R.state.rin = {} R.state.rinAll = {} K.db.requests.outAt = {} net = {}
+    sendQ("Carl", Q("n201", 7701, 1, "K", "", ""))
+    local n1 = list("in")[1]
+    rq(R.Respond, n1, "accept")
+    check(n1.replyPending == "A", "N2: Carl (offline im Roster): Antwort vorgemerkt")
+    for _ = 1, 20 do on(K, K.ns.Comm.Tick, 1) end net = {}
+    local sentBefore = R.state.stats.flushed
+    inject(K, "GUILD", "Carl-Forever", "H:1:0.16.2") -- kein :REQ
+    for _ = 1, 20 do on(K, K.ns.Comm.Tick, 1) end
+    local cnt = 0 for _, m in ipairs(net) do if m.chan == "WHISPER" and (m.target or ""):match("^Carl") and m.text == "R:n201:A" then cnt = cnt + 1 end end
+    check(cnt == 1 and n1.replyPending == nil and R.state.stats.flushed == sentBefore + 1, "N2: Hello ohne REQ-Flag (Gilde): genau einmal nachgesendet (" .. cnt .. ")")
+    -- Hello eines Fremden (ohne Vormerkung) und zweites Hello lösen nichts aus
+    net = {}
+    inject(K, "GUILD", "Carl-Forever", "H:1:0.16.2")
+    inject(K, "WHISPER", "Carl-Forever", "H:1:0.16.2:REQ")
+    for _ = 1, 20 do on(K, K.ns.Comm.Tick, 1) end
+    cnt = 0 for _, m in ipairs(net) do if m.text:sub(1, 2) == "R:" then cnt = cnt + 1 end end
+    check(cnt == 0, "N2: weitere Hellos senden nichts mehr (keine Schleife)")
+    -- Hello mit falschem Protokoll löst nichts aus
+    sendQ("Zed", Q("n202", 7702, 1, "K", "", ""))
+    local n2 = list("in")[1]
+    for _, x in ipairs(list("in")) do if x.peer == "Zed" then n2 = x end end
+    rq(R.Respond, n2, "accept")
+    net = {}
+    inject(K, "GUILD", "Zed-Forever", "H:2:0.99.0")
+    for _ = 1, 20 do on(K, K.ns.Comm.Tick, 1) end
+    check(n2.replyPending == "A" and #net == 0, "N2: Hello mit fremdem Protokoll löst kein Nachsenden aus")
+  end
+
+  -- v0.16.2: Ablauf auch für erledigte/abgelehnte Einträge, Vormerkung wird dabei gelöscht
+  do
+    local old = os.time() - 8 * 86400
+    K.db.requests.list = {
+      { dir = "in", id = "x001", rem = "r001", peer = "Carl", rid = 1, qty = 1, name = "", items = {}, note = "", at = old, status = "done", replyPending = "X", me = "Kai" },
+      { dir = "in", id = "x002", rem = "r002", peer = "Carl", rid = 2, qty = 1, name = "", items = {}, note = "", at = old, status = "declined", reason = 1, replyPending = "D1", me = "Kai" },
+      { dir = "out", id = "x003", peer = "Carl", rid = 3, qty = 1, name = "", items = {}, note = "", at = os.time(), status = "done", me = "Kai" },
+    }
+    rq(R.Cleanup)
+    local l = K.db.requests.list
+    check(l[1].status == "expired" and l[1].replyPending == nil and l[2].status == "expired" and l[2].replyPending == nil and l[3].status == "done",
+      "Ablauf: alte erledigte/abgelehnte Einträge laufen ab, Vormerkung gelöscht, frische bleiben")
+  end
+
+  -- v0.16.2: Duplikatprüfung ausgehend berücksichtigt den Char (Twink)
+  do
+    K.db.requests.list = {} K.db.requests.outAt = {} net = {}
+    local oldName = K.name
+    local okM, eM = rq(R.Send, crafter, { id = 7801, name = "Dup" }, 1)
+    check(okM == true, "Dup-Char: Hauptchar fragt")
+    K.name = "Zwei Twink"
+    local okT2, eT2 = rq(R.Send, crafter, { id = 7801, name = "Dup" }, 1)
+    check(okT2 == true and eT2 ~= eM, "Dup-Char: der Twink bekommt kein unsichtbares 'schon offen' (eigener Eintrag)")
+    local okT3, why3 = rq(R.Send, crafter, { id = 7801, name = "Dup" }, 1)
+    check(okT3 == false and why3 == "dup", "Dup-Char: zweite Anfrage desselben Chars bleibt 'dup'")
+    K.name = oldName
+    K.db.requests.list = {} K.db.requests.outAt = {} net = {}
+  end
+
+  -- v0.16.2: Sync aus leert die Queue: wartende Anfrage wird 'nicht zugestellt'
+  do
+    K.db.requests.list = {} K.db.requests.outAt = {} net = {}
+    local okW, eW = rq(R.Send, crafter, { id = 7901, name = "Queue" }, 1)
+    check(okW == true and eW.status == "open", "Queue: Anfrage wartet in der Comm-Queue")
+    on(K, K.ns.Sync.SetEnabled, false)
+    check(eW.status == "undelivered", "Queue: Sync aus leert die Comm-Queue, Status 'nicht zugestellt' (" .. tostring(eW.status) .. ")")
+    on(K, K.ns.Sync.SetEnabled, true)
+    K.db.requests.list = {} K.db.requests.outAt = {} net = {}
+  end
 
   -- K6: höchstens 10 gespeicherte Einträge je Absender
   K.db.requests.list = {} R.state.rin = {} R.state.rinAll = {}

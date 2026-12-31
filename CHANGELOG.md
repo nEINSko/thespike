@@ -1,5 +1,8 @@
 # Patchnotes
 
+## 0.16.2 (31.12.2026)
+- Anfragen: Neu stellen nach dem Löschen klappt wieder.
+
 ## 0.16.1 (31.12.2026)
 - Anfragen gehen nur an Handwerker, die online sind. Twinks klappen jetzt.
 

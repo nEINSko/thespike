@@ -194,7 +194,7 @@ function Share.Encode(name, items)
     if e.name then parts[#parts + 1] = string.char(#e.name) .. e.name named = named + 1 end
   end
   local code = Share.Seal(table.concat(parts))
-  return code, { len = #code, count = #list, named = named }
+  return code, { len = #code, count = #list, named = named, total = #items }
 end
 
 -- Aktive Liste als Code. Rückgabe: Code, Info | nil, "empty"/"error"
@@ -288,7 +288,7 @@ function Share.Check(text)
   local pv = { name = data.name or L.SHARE_DEFAULT_NAME, count = #data.items, unknown = 0, first = {}, items = {} }
   for i, e in ipairs(data.items) do
     local k = known[e.id]
-    local nm = (k and not IsSecret(k.name) and k.name:gsub("|", ""):sub(1, 80)) or e.name or ("Rezept " .. e.id)
+    local nm = (k and not IsSecret(k.name) and Plan.CutChars((k.name:gsub("|", "")), 80)) or e.name or ("Rezept " .. e.id)
     local item = { id = e.id, name = nm, prof = k and k.prof or "", qty = e.qty, known = k ~= nil }
     if not k then pv.unknown = pv.unknown + 1 end
     pv.items[i] = item

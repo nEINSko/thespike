@@ -4,6 +4,9 @@ local _, ns = ...
 ns = ns or {}
 
 ns.Changelog = {
+  { version = "0.16.2", date = "31.12.2026", items = {
+    "Anfragen: Neu stellen nach dem Löschen klappt wieder.",
+  } },
   { version = "0.16.1", date = "31.12.2026", items = {
     "Anfragen gehen nur an Handwerker, die online sind. Twinks klappen jetzt.",
   } },

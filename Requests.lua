@@ -409,7 +409,7 @@ function Requests.Send(c, g, qty, note)
   local peer = short(c.name)
   local r = DB()
   for _, e in ipairs(r.list) do
-    if e.dir == "out" and e.peer == peer and e.rid == g.id and (e.status == "open" or e.status == "accepted") then return false, "dup" end
+    if e.dir == "out" and e.peer == peer and e.rid == g.id and visible(e) and (e.status == "open" or e.status == "accepted") then return false, "dup" end
   end
   if not makeRoom() then return false, "full" end
   local items = ns.Plan and ns.Plan.RecipeItems and ns.Plan.RecipeItems(g.id, qty, MAX_ITEMS) or {}
@@ -438,17 +438,20 @@ local function respond(e, code)
   end)
 end
 
--- Sync meldet: dieser Spieler hat soeben selbst ein Hello gesendet (also online und Mitglied). Vorgemerkte Antworten
--- genau einmal nachsenden. Kein Timer, keine Schleife; die Prüfung kostet höchstens 50 Einträge.
-function Requests.OnPeerHello(name)
+-- Sync meldet: dieser Spieler hat soeben selbst ein gültiges Hello gesendet (v0.16.2: Gilde oder Whisper, mit oder ohne
+-- REQ-Flag). Vorgemerkte Antworten genau einmal nachsenden; die Vormerkung wird vor dem Senden gelöscht. Im Gildenkanal
+-- gilt der Absender als online + Mitglied (proven); per Whisper zählt nur die normale Roster-Prüfung (online + Mitglied).
+-- Kein Timer, keine Schleife; die Prüfung kostet höchstens 50 Einträge.
+function Requests.OnPeerHello(name, channel)
   local s = short(name)
   local r = DB()
+  local proven = channel == "GUILD"
   for _, e in ipairs(r.list) do
     if e.dir == "in" and e.replyPending and e.peer == s and e.status ~= "expired" and visible(e) then
       local code = e.replyPending
       e.replyPending = nil
       st.stats.flushed = st.stats.flushed + 1
-      deliver(e, "R:" .. e.rem .. ":" .. code, function() e.replyFailed = true end, { proven = true, noRetry = true })
+      deliver(e, "R:" .. e.rem .. ":" .. code, function() e.replyFailed = true end, { proven = proven, noRetry = true })
     end
   end
 end
@@ -547,14 +550,19 @@ local function onQ(sender, channel, text)
   -- v0.16.1 (W5): jede Anfrage zählt ins Stundenlimit, auch ein Duplikat (sonst ließe sich damit unbegrenzt fluten).
   if not rateOk(peer) then return drop("rate") end
   -- Duplikat (selbes Rezept, für diesen Char noch offen oder angenommen): nicht neu anlegen.
-  -- Offen: Angaben aktualisieren. Angenommen: Duplikat verwerfen, der angenommene Auftrag bleibt unverändert.
-  -- Hat der Anfrager seinen Eintrag gelöscht und fragt neu, gibt es hier keinen Treffer: neuer Eintrag "open".
+  -- Offen: Angaben aktualisieren. Angenommen: Menge/Zutaten/Text des angenommenen Auftrags bleiben unverändert; nur die
+  -- neue Anfrage-ID wird übernommen (v0.16.2, N1) und "angenommen" einmal zurückgesendet, damit der Anfrager, der seinen
+  -- Eintrag gelöscht hat und neu fragt, den Stand wieder sieht (Online-Prüfung wie überall; sonst vorgemerkt).
+  -- Gibt es keinen offenen/angenommenen Eintrag, entsteht unten ein neuer Eintrag "open".
   for _, e in ipairs(r.list) do
     if e.dir == "in" and e.peer == peer and e.rid == q.rid and visible(e, me) and (e.status == "open" or e.status == "accepted") then
       if e.status == "open" then
         e.rem, e.qty, e.items, e.note, e.name, e.upd = q.rem, q.qty, q.items, q.note, q.name, stamp()
         e.new = true
         notify()
+      else
+        e.rem = q.rem
+        respond(e, "A")
       end
       return drop("dup")
     end
@@ -625,8 +633,11 @@ end
 function Requests.Cleanup()
   local r, t = DB(), stamp()
   for _, e in ipairs(r.list) do
-    if (e.status == "open" or e.status == "accepted" or e.status == "undelivered") and t - e.at > EXPIRE then
+    if t - e.at > EXPIRE and (e.status == "open" or e.status == "accepted" or e.status == "undelivered"
+      or e.status == "done" or e.status == "declined") then
+      -- v0.16.2: auch erledigte/abgelehnte laufen ab; eine vorgemerkte Antwort geht dann nicht mehr raus
       e.status, e.upd = "expired", t
+      e.replyPending = nil
     end
   end
   local c = clock()

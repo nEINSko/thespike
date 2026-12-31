@@ -83,6 +83,7 @@ function UI.BuildModernChar(p)
       if e.note ~= "" then GameTooltip:AddLine(string.format(L.REQ_TIP_NOTE, e.note), 0.74, 0.77, 0.85, true) end
       if e.status == "undelivered" then GameTooltip:AddLine(L.REQ_TIP_UNDELIVERED, 0.95, 0.72, 0.29, true) end
       if e.replyFailed then GameTooltip:AddLine(L.REQ_TIP_REPLYFAIL, 0.95, 0.72, 0.29, true) end
+      if e.replyPending then GameTooltip:AddLine(L.REQ_TIP_REPLYPENDING, 0.95, 0.72, 0.29, true) end
       if e.status == "open" or e.status == "accepted" then
         GameTooltip:AddLine(string.format(L.REQ_TIP_DAYS, R.DaysLeft(e)), 0.5, 0.55, 0.65, true)
       end
@@ -203,17 +204,17 @@ function UI.BuildModernChar(p)
   end
 
   function tab.Refresh()
+    -- v0.16.2 (K3): Beim Öffnen bleibt die Hervorhebung neuer Einträge stehen; als gesehen gilt erst, wenn die Seite
+    -- verlassen oder das Fenster geschlossen wird (Leave / OnHide).
     tab.Redraw()
-    -- v0.16.1 (K3): erst als gesehen markieren, wenn die Seite wirklich sichtbar ist (Fenster zu = nichts gesehen)
-    if R and p:IsVisible() then R.MarkSeen() end
   end
-  function tab.Leave() pcall(W.CloseMenu) end
-  p:SetScript("OnHide", function() pcall(W.CloseMenu) end)
+  function tab.Leave() pcall(W.CloseMenu) if R then pcall(R.MarkSeen) end end
+  p:SetScript("OnHide", function() pcall(W.CloseMenu) if R then pcall(R.MarkSeen) end end)
 
   -- Änderungen von außen (Antwort, neue Anfrage): nur neu zeichnen, solange die Seite sichtbar ist
   local w = ns.Modern and ns.Modern.Peek and ns.Modern.Peek()
   tab.owner = w
-  function tab.OnChange() if p:IsVisible() then tab.Redraw() R.MarkSeen() end end
+  function tab.OnChange() if p:IsVisible() then tab.Redraw() end end
 
   function tab.Layout()
     tab.list.Layout()
